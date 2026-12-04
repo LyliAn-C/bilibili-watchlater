@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.6 — 2026-12-04
+
+- Keep the uploader selector and title search visible. Group the remaining filters, playback controls, and card options in one collapsed settings section.
+
 ## 1.0.0-rc.5 — 2026-12-04
 
 - Keep current playback and its position when a different Watch Later item is removed. Advance, wrap, or fall back to the full list only when removing the currently playing video.

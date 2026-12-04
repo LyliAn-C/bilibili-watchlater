@@ -61,7 +61,8 @@ button:not(:disabled):hover, summary:hover, a:hover { color: #007da5; }
 dialog { width: min(370px, calc(100vw - 32px)); border: 1px solid #d7dce0; border-radius: 8px; }
 dialog::backdrop { background: #0005; }
 dialog p { overflow-wrap: anywhere; }
-.card-settings { color: #555d66; font-size: 12px; }
-.card-settings label { display: inline-flex; align-items: center; margin: 3px 8px 0 0; }
+.more-settings > summary { color: #555d66; font-size: 12px; }
+.settings-content { display: grid; gap: 6px; padding-top: 6px; }
+.card-options label { display: inline-flex; align-items: center; font-size: 12px; }
 .details { font-size: 11px; }
 .more { justify-self: start; }

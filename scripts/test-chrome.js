@@ -292,6 +292,21 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".bwlo-sidebar").length'), 1);
   console.log(`PASS A01/A08/A10 ${version.product}, unpacked load, two-page list, one sidebar`);
 
+  const menu = `${panel}.querySelector('.more-settings')`;
+  const resultsTop = `${panel}.querySelector('.results').getBoundingClientRect().top`;
+  assert.equal(await evaluate(`${menu}.open`), false);
+  assert.equal(await evaluate(`${panel}.querySelectorAll('.controls > .uploaders, .controls > [data-key="title"]').length`), 2);
+  assert.equal(await evaluate(`${menu}.querySelectorAll('details').length`), 0);
+  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 8);
+  const collapsedTop = await evaluate(resultsTop);
+  await trustedClick('.more-settings > summary');
+  await until(`${menu}.open`);
+  assert.ok(await evaluate(resultsTop) > collapsedTop);
+  await trustedClick('.more-settings > summary');
+  await until(`!${menu}.open`);
+  assert.equal(await evaluate(resultsTop), collapsedTop);
+  console.log('PASS shared collapsible settings with uploader and title controls outside');
+
   await setTitle('视频 3');
   await until(`${status}.includes("增强队列已启用")`);
   assert.equal(await evaluate('site.bvid'), id(0));
@@ -362,13 +377,14 @@ try {
   await trustedClick(fromCard, true);
   await until(`site.bvid === "${id(1)}"`);
   if (process.env.BWLO_SCREENSHOT === '1') {
+    await until(`${notice}.hidden`);
     await command('Emulation.setDeviceMetricsOverride', {
       width: 450, height: 620, deviceScaleFactor: 1, mobile: false,
     });
     const shot = await command('Page.captureScreenshot', { format: 'png' });
     await writeFile('dist/sidebar-synthetic-preview.png', Buffer.from(shot.data, 'base64'));
   }
-  await evaluate(`for (const field of ${panel}.querySelectorAll('.card-settings input')) {
+  await evaluate(`for (const field of ${panel}.querySelectorAll('.card-options input')) {
     field.checked = false; field.dispatchEvent(new Event('change'));
   }`);
   assert.equal(await evaluate(`${panel}.querySelectorAll('.copy-bvid, a.card-action').length`), 0);
