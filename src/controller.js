@@ -409,6 +409,7 @@ export function start() {
     }, 150);
   };
   new MutationObserver(scheduleMount).observe(document.documentElement, { childList: true, subtree: true });
+  window.navigation?.addEventListener('currententrychange', scheduleMount);
   window.addEventListener('popstate', scheduleMount);
   window.addEventListener('pageshow', ({ persisted }) => {
     if (persisted && settings.enabled) refresh({ force: true });

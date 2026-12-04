@@ -8,7 +8,7 @@ if ($manifest.version_name -notmatch '^\d+\.\d+\.\d+-rc\.\d+$') {
   throw 'Expected a release candidate version in manifest.json.'
 }
 
-$members = @('manifest.json', 'src/content.js', 'src/controller.js', 'src/data.js', 'src/model.js',
+$members = @('manifest.json', 'src/action.js', 'src/content.js', 'src/controller.js', 'src/data.js', 'src/model.js',
   'src/native.css', 'src/page-bridge.js', 'src/queue.js', 'src/sidebar.css', 'src/sidebar.js')
 $unpacked = Join-Path $dist ('unpacked-' + $manifest.version_name)
 $zip = Join-Path $dist ('bilibili-watchlater-organizer-' + $manifest.version_name + '.zip')

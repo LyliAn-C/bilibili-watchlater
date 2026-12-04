@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.12 — 2026-12-04
+
+- Disable the Chrome toolbar action by default and enable it per tab only on supported Bilibili Watch Later playback routes, using the existing permissions.
+
 ## 1.0.0-rc.11 — 2026-12-04
 
 - Add independent saved controls for showing uploader UID and the BV identifier on cards. A generic copy button remains available when the BV identifier is hidden and copying is enabled.

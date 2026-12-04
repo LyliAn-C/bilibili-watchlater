@@ -57,6 +57,7 @@ function command(method, params = {}, session = sessionId) {
 }
 
 const origin = 'https://www.bilibili.com';
+const outside = 'https://outside.test';
 let uid = 9001;
 let items = Array.from({ length: 25 }, (_, index) => {
   const item = record(index);
@@ -190,7 +191,10 @@ listeners.set('Fetch.requestPaused', async ({ requestId, request }) => {
   const url = new URL(request.url);
   const headers = [];
   let content;
-  if (url.origin === origin && url.pathname === anchor) {
+  if (url.origin === outside) {
+    content = '<!doctype html><title>Unrelated site fixture</title><p>Unrelated page</p>';
+    headers.push({ name: 'Content-Type', value: 'text/html; charset=utf-8' });
+  } else if (url.origin === origin && url.pathname === anchor) {
     content = html(url);
     headers.push({ name: 'Content-Type', value: 'text/html; charset=utf-8' });
   } else if (url.origin === origin && url.pathname === '/x/v2/history/toview/del') {
@@ -228,15 +232,15 @@ listeners.set('Fetch.requestPaused', async ({ requestId, request }) => {
     body: Buffer.from(content).toString('base64') });
 });
 
-async function evaluate(expression) {
-  const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+async function evaluate(expression, context = sessionId) {
+  const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, context);
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
   return result.result.value;
 }
 
-async function until(expression) {
+async function until(expression, context = sessionId) {
   for (let retry = 0; retry < 120; retry += 1) {
-    if (await evaluate(expression)) return;
+    if (await evaluate(expression, context)) return;
     await wait(100);
   }
   throw new Error(`Condition timed out: ${expression}; ${await evaluate(status)}`);
@@ -285,6 +289,7 @@ try {
   await command('Fetch.enable', { patterns: [
     { urlPattern: 'https://www.bilibili.com/*' }, { urlPattern: 'https://api.bilibili.com/*' },
     { urlPattern: 'https://i0.hdslb.com/*' }, { urlPattern: 'https://space.bilibili.com/*' },
+    { urlPattern: `${outside}/*` },
   ] });
   await command('Page.navigate', { url: origin + anchor });
   await until(`${totals}?.includes("全量 25 条")`);
@@ -624,10 +629,35 @@ try {
   assert.equal(await evaluate(panelHeight), longListHeight);
   console.log('PASS all result batches become reachable by scrolling without resizing');
 
-  const browserSession = sessionId;
-  sessionId = undefined;
-  await command('Extensions.uninstall', { id: extensionId });
-  sessionId = browserSession;
+  await command('Target.activateTarget', { targetId }, null);
+  const { targetInfos } = await command('Target.getTargets', {}, null);
+  const worker = targetInfos.find(({ url, type }) =>
+    type === 'service_worker' && url === `chrome-extension://${extensionId}/src/action.js`);
+  assert.ok(worker, 'Expected the action service worker to be active');
+  const { sessionId: workerSession } = await command('Target.attachToTarget', {
+    targetId: worker.targetId, flatten: true,
+  }, null);
+  const tabId = await evaluate(
+    'chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => tab?.id)', workerSession);
+  assert.ok(Number.isInteger(tabId));
+  const actionEnabled = `chrome.action.isEnabled(${tabId})`;
+  const actionDisabled = `${actionEnabled}.then(enabled => !enabled)`;
+  await until(actionEnabled, workerSession);
+  await evaluate('history.pushState({}, "", "/video/synthetic")');
+  await until(actionDisabled, workerSession);
+  await until(`!${panel}`);
+  await evaluate('history.back()');
+  await until(`location.pathname === "${anchor}"`);
+  await until(actionEnabled, workerSession);
+  await until(`${totals}?.includes("全量 85 条")`);
+  await command('Page.navigate', { url: outside });
+  await until('document.title === "Unrelated site fixture"');
+  await until(actionDisabled, workerSession);
+  assert.equal(await evaluate('Boolean(document.querySelector(".bwlo-sidebar"))'), false);
+  assert.deepEqual(manifest.permissions, ['storage']);
+  console.log('PASS action is enabled only on the playback route and inactive on unrelated sites');
+
+  await command('Extensions.uninstall', { id: extensionId }, null);
   await command('Page.navigate', { url: origin + anchor + '?removed=1' });
   await until('location.search === "?removed=1" && window.site && document.readyState === "complete"');
   assert.equal(await evaluate('Boolean(document.querySelector(".bwlo-sidebar"))'), false);
