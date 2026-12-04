@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Bilibili Watch Later Organizer",
+  "description": "在 Bilibili 稍后再看播放页按 UP 主筛选、排序并管理观看队列。",
+  "version": "1.0.0",
+  "version_name": "1.0.0-rc.1",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.bilibili.com/list/watchlater*",
+        "https://www.bilibili.com/medialist/play/watchlater*"
+      ],
+      "js": ["src/content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
