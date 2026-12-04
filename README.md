@@ -1,0 +1,47 @@
+# Bilibili Watch Later Organizer
+
+Bilibili 稍后再看增强插件 **1.0.0-rc.1**。在 B 站稍后再看播放页的原生侧栏中按 UP 主 UID、标题和时长筛选，可按加入时间、发布时间或时长排序，并将筛选结果用于增强顺序或随机播放。设置按 B 站账号保存在本机。
+
+## 安装与使用
+
+1. 在项目的 `dist` 中找到 `unpacked-1.0.0-rc.1`。也可以将候选 ZIP 解压到固定目录，确认该目录根部能看到 `manifest.json`。
+2. 在 Chrome 116+ 地址栏打开 `chrome://extensions`，开启右上角的 **开发者模式**。
+3. 点击 **加载已解压的扩展程序**，选择第 1 步的目录。更新文件后，在扩展卡片上点击重新加载，再刷新 B 站页面。
+4. 在 B 站正常登录，从稍后再看管理页选择无筛选的 **播放全部**。已打开的播放页需要刷新。侧栏标题下会出现 **筛选与队列**。
+5. 展开 **全部 UP 主** 可搜索名称或 UID 并多选。另一个搜索框只搜索视频标题。选择筛选、排序或随机模式后查看队列状态。
+6. **原生列表与删除** 显示原生列表和原生删除入口。**重置条件** 将下一条交回原生队列。**关闭增强** 恢复原生列表和播放，并记住当前账号的关闭偏好。禁用或移除扩展后刷新已经打开的播放页。
+
+顺序播放从当前稿件在结果中的位置继续。如果当前稿件不在结果里，下一次交接从第一条可播放结果开始。随机模式每轮最多访问各匹配稿件一次。空结果或队列末尾停止增强交接。多 P 的稿件内切换和播放器的自动连播开关继续由 B 站处理。
+
+### 当前限制
+
+- T01 的真实数量对账、T07 的真实自动和手动切换、付费或特殊稿件仍待账号验收。全量或原生交接条件不足时，界面会提示并保留原生播放。
+- 字段以站点返回为准。缺 UID 的条目仍计入列表，缺时长的条目会标注。部分封面、付费稿件和番剧能否通过增强队列继续播放取决于原生授权和站点数据。
+- 超出原生加载窗口的视频可能重新加载页面，连续播出的实际行为还受 Chrome 自动播放规则影响。
+- 增删使用站点原生入口。其它标签页的变化通常在返回播放页或定期检查时反映，必要时可手动刷新。
+- 这是本地候选版本。真实账号操作按平台允许的范围进行，发布前需核对授权及适用条款。 [哔哩哔哩弹幕网用户使用协议](https://www.bilibili.com/blackboard/protocal/licence.html)
+
+验收步骤见 [测试记录](docs/TESTING.md)，实现细节见 [开发文档](docs/DEVELOPMENT.md)。
+
+## English
+
+Bilibili Watch Later Organizer extends the native Watch Later playlist sidebar in Chrome. It filters videos by uploader UID, title and duration, sorts by added date, publication date or duration, and uses the current result set for sequential or shuffled playback.
+
+1. Extract the candidate ZIP or use `dist/unpacked-1.0.0-rc.1`.
+2. Open `chrome://extensions` in Chrome 116+, enable **Developer mode**, then choose **Load unpacked** and select the directory containing `manifest.json`.
+3. Sign in to Bilibili through the site. Open **Watch Later → Play All** with the site's filters cleared, then refresh the playback tab.
+4. Use the organizer below the native sidebar header. Open **原生列表与删除** for the native list and removal controls, **重置条件** to hand playback back to the native queue, or **关闭增强** to disable the organizer for this account.
+
+Settings are local and scoped per Bilibili account. Video lists are held in memory. Real-account list counts, special videos and actual playback continuity still need acceptance testing. Switching to a video outside the loaded native window may reload the page and rely on Chrome's autoplay policy.
+
+## Local development
+
+From the repository root, run these commands with Node.js 24 and PowerShell 7. No package installation is required.
+
+```powershell
+node --test tests/model.test.js
+pwsh -NoProfile -File scripts/build.ps1
+node scripts/test-chrome.js
+```
+
+Set `BWLO_CHROME` to an alternate path to Chrome if needed. The browser test uses an isolated, ignored profile under `tmp` with synthetic responses. The build writes an unpacked directory and a ZIP under `dist`.
