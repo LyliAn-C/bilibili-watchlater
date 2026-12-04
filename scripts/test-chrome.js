@@ -295,10 +295,12 @@ try {
   const menu = `${panel}.querySelector('.more-settings')`;
   const section = `${panel}.querySelector('section')`;
   const panelHeight = `${section}.getBoundingClientRect().height`;
+  const panelBottom = `${section}.getBoundingClientRect().bottom`;
+  const fitsViewport = `Math.abs(${panelBottom} - (visualViewport.offsetTop + visualViewport.height - 28)) <= 1`;
   const viewport = `${panel}.querySelector('.results-viewport')`;
   const viewportHeight = `${viewport}.clientHeight`;
-  const resize = '[data-action="resize"]';
   await until(`getComputedStyle(${section}).display === 'grid'`);
+  await until(fitsViewport);
   const baseHeight = await evaluate(panelHeight);
   const baseResultsHeight = await evaluate(viewportHeight);
   assert.equal(await evaluate(`${menu}.open`), false);
@@ -315,19 +317,28 @@ try {
   await trustedClick('.more-settings > summary');
   await until(`!${menu}.open`);
   assert.equal(await evaluate(viewportHeight), baseResultsHeight);
-  await trustedClick(resize);
-  const expandedHeight = await evaluate(panelHeight);
-  assert.ok(Math.abs(expandedHeight - baseHeight * 4 / 3) < 1);
-  assert.ok(await evaluate(viewportHeight) > baseResultsHeight);
-  assert.equal(await evaluate(`${panel}.querySelector('${resize}').textContent`), '收起结果');
   await setTitle('no such title');
-  assert.equal(await evaluate(panelHeight), expandedHeight);
-  assert.equal(await evaluate(`${panel}.querySelector('.empty').hidden`), false);
-  await trustedClick(resize);
   assert.equal(await evaluate(panelHeight), baseHeight);
-  assert.equal(await evaluate(`${panel}.querySelector('${resize}').textContent`), '显示更多结果');
+  assert.equal(await evaluate(`${panel}.querySelector('.empty').hidden`), false);
+  assert.equal(await evaluate(`Boolean(${panel}.querySelector('[data-action="resize"]'))`), false);
   await setTitle('');
-  console.log('PASS stable sidebar height, space reclaimed for results, and reversible one-third expansion');
+  await evaluate(`(() => {
+    const spacer = document.createElement('div');
+    spacer.id = 'fixture-inset';
+    spacer.style.height = '106px';
+    document.querySelector('main').before(spacer);
+  })()`);
+  await until(fitsViewport);
+  assert.ok(await evaluate(panelHeight) < baseHeight);
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 450, height: 520, deviceScaleFactor: 1, mobile: false,
+  });
+  await until(fitsViewport);
+  await evaluate('document.querySelector("#fixture-inset").remove()');
+  await command('Emulation.clearDeviceMetricsOverride');
+  await until(fitsViewport);
+  assert.equal(await evaluate(panelHeight), baseHeight);
+  console.log('PASS fixed settings layout fits the visible viewport at different offsets and window sizes');
 
   await setTitle('视频 3');
   await until(`${status}.includes("增强队列已启用")`);
@@ -403,6 +414,7 @@ try {
     await command('Emulation.setDeviceMetricsOverride', {
       width: 450, height: 620, deviceScaleFactor: 1, mobile: false,
     });
+    await until(fitsViewport);
     const shot = await command('Page.captureScreenshot', { format: 'png' });
     await writeFile('dist/sidebar-synthetic-preview.png', Buffer.from(shot.data, 'base64'));
   }

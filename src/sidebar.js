@@ -1,6 +1,7 @@
 import { groupUploaders, summarize } from './model.js';
 
 const batchSize = 40;
+const viewportBottomGap = 28;
 const when = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 
 function duration(seconds) {
@@ -163,14 +164,11 @@ export class Sidebar {
           </details>
         </div>
         <div class="totals" aria-live="polite"></div>
-        <div id="bwlo-results-area" class="results-viewport" role="region" aria-label="筛选结果" tabindex="0">
+        <div class="results-viewport" role="region" aria-label="筛选结果" tabindex="0">
           <div class="empty" hidden>没有匹配的视频。<button type="button" data-action="reset">清除条件</button></div>
           <ol class="results"></ol>
           <div class="result-sentinel" aria-hidden="true" hidden></div>
         </div>
-        <footer>
-          <button type="button" data-action="resize" aria-controls="bwlo-results-area" aria-expanded="false">显示更多结果</button>
-        </footer>
       </div>
       <dialog aria-labelledby="bwlo-remove-title">
         <strong id="bwlo-remove-title">从稍后再看删除 1 条视频？</strong>
@@ -200,7 +198,6 @@ export class Sidebar {
       this.limit += batchSize;
       this.renderRows(start);
     }, { root: this.$('.results-viewport'), rootMargin: '0px 0px 140px 0px' });
-    this.resultObserver.observe(this.$('.result-sentinel'));
     this.$('.uploader-query').addEventListener('input', () => this.renderUploaders());
     this.root.querySelectorAll('[data-key]').forEach((field) => {
       field.addEventListener(field.type === 'search' ? 'input' : 'change', () => {
@@ -214,6 +211,35 @@ export class Sidebar {
       button.addEventListener('click', () => actions[button.dataset.action]());
     });
     container.querySelector(':scope > .action-list-header').after(this.host);
+    this.layoutEvents = new AbortController();
+    const scheduleFit = () => {
+      if (this.fitFrame) return;
+      this.fitFrame = requestAnimationFrame(() => {
+        this.fitFrame = null;
+        this.fitViewport();
+      });
+    };
+    const options = { passive: true, signal: this.layoutEvents.signal };
+    window.addEventListener('resize', scheduleFit, options);
+    window.addEventListener('scroll', scheduleFit, options);
+    window.visualViewport?.addEventListener('resize', scheduleFit, options);
+    window.visualViewport?.addEventListener('scroll', scheduleFit, options);
+    this.layoutObserver = new ResizeObserver(scheduleFit);
+    this.layoutObserver.observe(container.parentElement ?? container);
+    this.fitViewport();
+  }
+
+  fitViewport() {
+    const section = this.$('section');
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top + (viewport?.height ?? document.documentElement.clientHeight);
+    const panelTop = Math.max(top, section.getBoundingClientRect().top);
+    const height = Math.max(0, Math.floor(bottom - panelTop - viewportBottomGap));
+    const value = `${height}px`;
+    if (section.style.getPropertyValue('--panel-height') !== value) {
+      section.style.setProperty('--panel-height', value);
+    }
   }
 
   renderUploaders() {
@@ -250,7 +276,10 @@ export class Sidebar {
     for (const video of filtered.slice(start, this.limit)) fragment.append(card(video, this.view, this.actions));
     if (start) results.append(fragment);
     else results.replaceChildren(fragment);
-    this.$('.result-sentinel').hidden = this.limit >= filtered.length;
+    const sentinel = this.$('.result-sentinel');
+    this.resultObserver.unobserve(sentinel);
+    sentinel.hidden = this.limit >= filtered.length;
+    if (!sentinel.hidden) this.resultObserver.observe(sentinel);
   }
 
   confirmDelete(video) {
@@ -280,9 +309,8 @@ export class Sidebar {
     const previous = this.view;
     this.view = view;
     if (previous?.account !== view.account && this.$('dialog').open) this.$('dialog').close();
-    const { settings, snapshot, status, nativeVisible, countsAgree, expanded } = view;
+    const { settings, snapshot, status, nativeVisible, countsAgree } = view;
     const section = this.$('section');
-    section.classList.toggle('expanded', expanded);
     section.classList.toggle('disabled', !settings.enabled);
     this.$('.status').textContent = status;
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';
@@ -291,9 +319,6 @@ export class Sidebar {
     this.host.classList.toggle('bwlo-hide-native', Boolean(snapshot?.complete && settings.enabled &&
       !nativeVisible && !view.loading));
     if (!settings.enabled || !snapshot) return;
-    const resize = this.$('[data-action="resize"]');
-    resize.textContent = expanded ? '收起结果' : '显示更多结果';
-    resize.setAttribute('aria-expanded', String(expanded));
     this.root.querySelectorAll('[data-key]').forEach((field) => {
       const value = settings[field.dataset.key];
       if (field.type === 'checkbox') field.checked = value;
@@ -324,6 +349,9 @@ export class Sidebar {
 
   destroy() {
     clearTimeout(this.noticeTimer);
+    cancelAnimationFrame(this.fitFrame);
+    this.layoutObserver.disconnect();
+    this.layoutEvents.abort();
     this.resultObserver.disconnect();
     this.host.remove();
   }

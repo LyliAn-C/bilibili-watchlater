@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.8 — 2026-12-04
+
+- Fit the sidebar between its page position and the bottom of the visible viewport, leaving a small gap.
+- Remove the manual height expansion button. Long lists continue to reveal additional results as the user scrolls.
+
 ## 1.0.0-rc.7 — 2026-12-04
 
 - Give the results the remaining space in a taller fixed-height panel. Opening settings or changing filters preserves the panel height.
