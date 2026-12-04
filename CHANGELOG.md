@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.13 — 2026-12-04
+
+- Request supplementary Watch Later metadata only when the paginated list leaves required display or sorting fields missing. Preserve the existing fallback for missing metadata.
+
 ## 1.0.0-rc.12 — 2026-12-04
 
 - Disable the Chrome toolbar action by default and enable it per tab only on supported Bilibili Watch Later playback routes, using the existing permissions.

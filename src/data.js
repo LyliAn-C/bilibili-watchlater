@@ -50,7 +50,7 @@ export function listHead(page) {
 export function matchesSnapshotHead(page, snapshot) {
   return page.count === snapshot.total && Boolean(page.has_more) === (page.count > page.list.length) &&
     page.list.length === Math.min(snapshot.videos.length, pageSize) && page.list.every((item, index) =>
-    normalizeVideo(item, null, index).key === snapshot.videos[index]?.key);
+    normalizeNativeVideo(item, index).key === snapshot.videos[index]?.key);
 }
 
 function positiveNumber(value) {
@@ -77,12 +77,26 @@ function safeCover(value) {
   return null;
 }
 
-export function normalizeVideo(raw, metadata, index) {
+function archiveMetadata(archive) {
+  return {
+    title: text(archive.title),
+    uploaderUid: isId(archive.owner?.mid) ? String(archive.owner.mid) : null,
+    uploaderName: text(archive.owner?.name),
+    durationSec: positiveNumber(archive.duration),
+    publishedAt: timestamp(archive.pubdate),
+    addedAt: timestamp(archive.add_at),
+    coverUrl: safeCover(archive.pic),
+  };
+}
+
+function normalizeNativeVideo(raw, index) {
   const arc = raw.arc_info ?? {};
+  const metadata = archiveMetadata(arc);
   const bvid = isBvid(raw.bvid) ? raw.bvid : null;
   const aid = isId(arc.aid) ? String(arc.aid) : null;
   const parts = Array.isArray(arc.pages) ? arc.pages : [];
-  const partDuration = parts.length > 0 && parts.every((part) => positiveNumber(part?.duration))
+  const partDuration = metadata.durationSec === null && parts.length > 0 &&
+    parts.every((part) => positiveNumber(part?.duration))
     ? parts.reduce((sum, part) => sum + part.duration, 0)
     : null;
   const episode = raw.bangumi_info;
@@ -90,8 +104,8 @@ export function normalizeVideo(raw, metadata, index) {
   const seasonId = isId(episode?.season?.season_id) ? String(episode.season.season_id) : null;
   const episodeId = isId(episode?.ep_id) ? String(episode.ep_id) : null;
   const cid = isId(parts[0]?.cid) ? String(parts[0].cid) : isId(arc.cid) ? String(arc.cid) : null;
-  const uploaderUid = isId(arc.owner?.mid) ? arc.owner.mid : metadata?.owner?.mid;
   return {
+    ...metadata,
     key: pgc && episodeId ? `ep:${episodeId}` : bvid || (aid ? `av:${aid}` : `invalid:${index}`),
     bvid,
     aid,
@@ -101,16 +115,35 @@ export function normalizeVideo(raw, metadata, index) {
     episodeId,
     index,
     nativeIndex: Number.isSafeInteger(raw.index) && raw.index >= 0 ? raw.index : null,
-    title: text(arc.translated_title) || text(arc.title) || text(metadata?.title) || '标题未知',
-    uploaderUid: isId(uploaderUid) ? String(uploaderUid) : null,
-    uploaderName: text(arc.owner?.name) || text(metadata?.owner?.name),
-    durationSec: positiveNumber(arc.duration) ?? partDuration ?? positiveNumber(metadata?.duration),
-    publishedAt: timestamp(arc.pubdate) ?? timestamp(metadata?.pubdate),
-    addedAt: timestamp(arc.add_at) ?? timestamp(metadata?.add_at),
-    coverUrl: safeCover(episode?.cover || arc.pic || metadata?.pic),
+    title: text(arc.translated_title) || metadata.title,
+    durationSec: metadata.durationSec ?? partDuration,
+    coverUrl: episode?.cover ? safeCover(episode.cover) : metadata.coverUrl,
     playable: Boolean(bvid && aid && cid && Number.isInteger(arc.state) && arc.state >= 0 && !arc.charging_pay &&
       (!pgc || (seasonId && episodeId))),
   };
+}
+
+function needsMetadata(video) {
+  return video.bvid && (!video.title || !video.uploaderUid || !video.uploaderName ||
+    video.durationSec === null || video.publishedAt === null || video.addedAt === null || !video.coverUrl);
+}
+
+function fillMetadata(video, supplement) {
+  if (!supplement) return video.title ? video : { ...video, title: '标题未知' };
+  return {
+    ...video,
+    title: video.title || supplement.title || '标题未知',
+    uploaderUid: video.uploaderUid ?? supplement.uploaderUid,
+    uploaderName: video.uploaderName || supplement.uploaderName,
+    durationSec: video.durationSec ?? supplement.durationSec,
+    publishedAt: video.publishedAt ?? supplement.publishedAt,
+    addedAt: video.addedAt ?? supplement.addedAt,
+    coverUrl: video.coverUrl ?? supplement.coverUrl,
+  };
+}
+
+export function normalizeVideo(raw, metadata, index) {
+  return fillMetadata(normalizeNativeVideo(raw, index), metadata && archiveMetadata(metadata));
 }
 
 function pagePath(pn) {
@@ -138,21 +171,14 @@ function validatePage(page) {
 
 export async function readList({ signal, firstPage, progress = () => {}, get = request,
   pace = () => new Promise((resolve) => setTimeout(resolve, 120)) } = {}) {
-  const metadataResponse = get(metadataPath, signal).catch(() => null);
   const first = firstPage ?? await get(pagePath(1), signal);
   validatePage(first);
   const total = first.count;
-  const supplemental = await metadataResponse;
-  const metadata = new Map();
-  if (Array.isArray(supplemental?.list)) {
-    for (const item of supplemental.list) {
-      if (isBvid(item?.bvid)) metadata.set(item.bvid, item);
-    }
-  }
-
   const videos = [];
   const identities = new Set();
   const nativeIndexes = new Set();
+  const needsSupplement = new Set();
+  let metadataResponse = null;
   let complete = false;
   let issue = null;
   let batch = [];
@@ -174,14 +200,18 @@ export async function readList({ signal, firstPage, progress = () => {}, get = r
         throw new ListError('changed');
       }
       for (const item of page.list) {
-        const video = normalizeVideo(item, metadata.get(item.bvid), videos.length);
-        const nativeIndex = Number.isSafeInteger(item.index) && item.index >= 0 ? item.index : null;
+        const video = normalizeNativeVideo(item, videos.length);
+        const { nativeIndex } = video;
         if (identities.has(video.key) || (nativeIndex !== null && nativeIndexes.has(nativeIndex))) {
           issue = 'changed';
           continue;
         }
         identities.add(video.key);
         if (nativeIndex !== null) nativeIndexes.add(nativeIndex);
+        if (needsMetadata(video)) {
+          needsSupplement.add(video.bvid);
+          metadataResponse ??= get(metadataPath, signal).catch(() => null);
+        }
         videos.push(video);
       }
       progress(Math.min(videos.length, total), total);
@@ -202,5 +232,18 @@ export async function readList({ signal, firstPage, progress = () => {}, get = r
       break;
     }
   }
-  return { videos, total, complete, issue: complete ? null : issue ?? 'limit' };
+  const supplemental = metadataResponse ? await metadataResponse : null;
+  signal?.throwIfAborted();
+  const metadata = new Map();
+  if (Array.isArray(supplemental?.list)) {
+    for (const item of supplemental.list) {
+      if (needsSupplement.has(item?.bvid)) metadata.set(item.bvid, archiveMetadata(item));
+    }
+  }
+  return {
+    videos: videos.map((video) => fillMetadata(video, metadata.get(video.bvid))),
+    total,
+    complete,
+    issue: complete ? null : issue ?? 'limit',
+  };
 }

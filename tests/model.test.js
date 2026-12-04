@@ -23,6 +23,58 @@ test('T01 enumerates all 37 pages and retains native order', async () => {
   assert.deepEqual(progress.at(-1), [722, 722]);
 });
 
+test('complete native fields and empty lists skip the supplementary request', async () => {
+  for (const items of [baseline.slice(0, 42), []]) {
+    const page = pagedFixture(items);
+    const get = async (path) => {
+      assert.doesNotMatch(path, /\/history\//);
+      return page(path);
+    };
+    const result = await readList({ get, pace });
+    assert.equal(result.complete, true);
+    assert.equal(result.videos.length, items.length);
+  }
+});
+
+test('supplement starts when later pages reveal missing fields and fills only those fields', async () => {
+  const items = baseline.slice(0, 42);
+  items[20] = { ...items[20], arc_info: { ...items[20].arc_info, owner: null, add_at: null } };
+  items[41] = { ...items[41], arc_info: { ...items[41].arc_info, pubdate: null } };
+  const events = [];
+  const page = pagedFixture(items, (payload, pn) => {
+    events.push(pn);
+    return payload;
+  });
+  const get = async (path) => {
+    if (!path.includes('/history/')) return page(path);
+    events.push('supplement');
+    return { list: [
+      { bvid: items[20].bvid, title: '补充标题', owner: { mid: 777, name: '补充作者' }, add_at: 1111 },
+      { bvid: items[41].bvid, pubdate: 2222 },
+      { bvid: record(100).bvid, title: '额外条目' },
+    ] };
+  };
+  const result = await readList({ get, pace });
+  assert.equal(result.complete, true);
+  assert.deepEqual(events, [1, 2, 3, 'supplement']);
+  assert.equal(result.videos.length, 42);
+  assert.equal(result.videos[20].title, items[20].arc_info.title);
+  assert.equal(result.videos[20].uploaderUid, '777');
+  assert.equal(result.videos[20].uploaderName, '补充作者');
+  assert.equal(result.videos[20].addedAt, 1111);
+  assert.equal(result.videos[41].publishedAt, 2222);
+  const missing = await readList({
+    pace,
+    get: async (path) => {
+      if (path.includes('/history/')) throw new ListError('network');
+      return page(path);
+    },
+  });
+  assert.equal(missing.complete, true);
+  assert.equal(missing.videos[20].addedAt, null);
+  assert.equal(missing.videos[41].publishedAt, null);
+});
+
 test('T01 detects duplicates, early end, mutation, and transport failure', async () => {
   const cases = [
     (page, pn) => pn === 2 ? { ...page, list: baseline.slice(0, 20) } : page,

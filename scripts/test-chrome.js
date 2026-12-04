@@ -65,6 +65,7 @@ let items = Array.from({ length: 25 }, (_, index) => {
   return item;
 });
 let mediaRequests = 0;
+let metadataRequests = 0;
 let nativeWindowRequests = 0;
 let deleteRequests = 0;
 let refuseDelete = false;
@@ -212,6 +213,7 @@ listeners.set('Fetch.requestPaused', async ({ requestId, request }) => {
       { name: 'Content-Type', value: 'application/json' });
     let data;
     if (url.pathname === '/x/v2/history/toview/web') {
+      metadataRequests += 1;
       data = { count: items.length, list: [] };
     } else if (url.pathname === '/x/v2/medialist/toview/web') {
       const cursor = url.searchParams.get('bvid');
@@ -294,6 +296,7 @@ try {
   await command('Page.navigate', { url: origin + anchor });
   await until(`${totals}?.includes("全量 25 条")`);
   assert.equal(mediaRequests, 2);
+  assert.equal(metadataRequests, 1, 'Missing covers should trigger one supplementary read');
   assert.equal(await evaluate('document.querySelectorAll(".bwlo-sidebar").length'), 1);
   console.log(`PASS A01/A08/A10 ${version.product}, unpacked load, two-page list, one sidebar`);
 
@@ -606,13 +609,11 @@ try {
   assert.equal(await evaluate('site.getPrevAndNextVideo === original'), true);
   console.log('PASS A09 unsupported native structure restores original handoff');
 
-  items = Array.from({ length: 85 }, (_, index) => {
-    const item = record(index);
-    item.arc_info.pic = '';
-    return item;
-  });
+  const supplementaryReads = metadataRequests;
+  items = Array.from({ length: 85 }, (_, index) => record(index));
   await command('Page.navigate', { url: origin + anchor + '?long-results=1' });
   await until(`${totals}?.includes("全量 85 条")`);
+  assert.equal(metadataRequests, supplementaryReads, 'Complete native fields should skip the supplementary read');
   await setTitle('');
   const rows = `${panel}.querySelectorAll('.result').length`;
   const longListHeight = await evaluate(panelHeight);
@@ -627,7 +628,7 @@ try {
   await until(`${rows} === 85`);
   assert.equal(await evaluate(`${panel}.querySelector('.result-sentinel').hidden`), true);
   assert.equal(await evaluate(panelHeight), longListHeight);
-  console.log('PASS all result batches become reachable by scrolling without resizing');
+  console.log('PASS complete fields skip the supplementary read and all results remain reachable');
 
   await command('Target.activateTarget', { targetId }, null);
   const { targetInfos } = await command('Target.getTargets', {}, null);
