@@ -1,4 +1,4 @@
-import { groupUploaders, summarize } from './model.js';
+import { cardSettingKeys, groupUploaders, summarize } from './model.js';
 
 const batchSize = 40;
 const viewportBottomGap = 28;
@@ -81,8 +81,8 @@ function card(video, view, actions) {
     details.append(video.bvid);
   }
   const dates = [video.uploaderUid && `UID ${video.uploaderUid}`,
-    video.publishedAt && `发布 ${when.format(video.publishedAt * 1000)}`,
-    video.addedAt && `加入 ${when.format(video.addedAt * 1000)}`].filter(Boolean);
+    settings.showPublishedDate && video.publishedAt && `发布 ${when.format(video.publishedAt * 1000)}`,
+    settings.showAddedDate && video.addedAt && `加入 ${when.format(video.addedAt * 1000)}`].filter(Boolean);
   if (dates.length) details.append((video.bvid ? ' · ' : '') + dates.join(' · '));
   info.append(details);
   row.append(info);
@@ -154,11 +154,13 @@ export class Sidebar {
                   <option value="sequence">顺序播放</option><option value="random">随机播放</option>
                 </select>
                 <button type="button" data-action="reset">重置条件</button>
-                <button type="button" data-action="native">查看原生列表</button>
+                <button type="button" data-action="native" aria-expanded="false">开启原生列表</button>
               </div>
               <div class="row card-options">
                 <label><input type="checkbox" data-key="uploaderLink"> 点击 UP 主打开主页</label>
                 <label><input type="checkbox" data-key="copyBvid"> 点击 BV 号复制</label>
+                <label><input type="checkbox" data-key="showAddedDate"> 显示加入日期</label>
+                <label><input type="checkbox" data-key="showPublishedDate"> 显示发布日期</label>
               </div>
             </div>
           </details>
@@ -316,15 +318,16 @@ export class Sidebar {
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';
     this.$('[data-action="refresh"]').disabled = !settings.enabled || view.loading;
     this.$('.controls').hidden = !settings.enabled || !snapshot;
-    this.host.classList.toggle('bwlo-hide-native', Boolean(snapshot?.complete && settings.enabled &&
-      !nativeVisible && !view.loading));
+    this.host.classList.toggle('bwlo-hide-native', Boolean(snapshot && settings.enabled && !nativeVisible));
     if (!settings.enabled || !snapshot) return;
     this.root.querySelectorAll('[data-key]').forEach((field) => {
       const value = settings[field.dataset.key];
       if (field.type === 'checkbox') field.checked = value;
       else if (field.value !== value) field.value = value;
     });
-    this.$('[data-action="native"]').textContent = nativeVisible ? '收起原生列表' : '原生列表与删除';
+    const nativeToggle = this.$('[data-action="native"]');
+    nativeToggle.textContent = nativeVisible ? '关闭原生列表' : '开启原生列表';
+    nativeToggle.setAttribute('aria-expanded', String(nativeVisible));
     if (previous?.videos !== view.videos || previous.settings.uploaderIds !== settings.uploaderIds ||
         previous.settings.uploaderSort !== settings.uploaderSort) this.renderUploaders();
     if (previous?.snapshot !== snapshot || previous.filtered !== view.filtered || previous.countsAgree !== countsAgree) {
@@ -342,7 +345,7 @@ export class Sidebar {
       this.renderRows();
       results.scrollTop = scroll;
     } else if (previous?.current !== view.current || previous.canDelete !== view.canDelete ||
-        previous.settings.uploaderLink !== settings.uploaderLink || previous.settings.copyBvid !== settings.copyBvid) {
+        cardSettingKeys.some((key) => previous.settings[key] !== settings[key])) {
       this.renderRows();
     }
   }

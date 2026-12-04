@@ -1,5 +1,5 @@
 import { ListError, listHead, matchesSnapshotHead, readFirstPage, readList } from './data.js';
-import { defaults, filterVideos, hasCustomQueue, isBvid, isId, nextAfterRemoval, settingsFrom } from './model.js';
+import { cardSettingKeys, defaults, filterVideos, hasCustomQueue, isBvid, isId, nextAfterRemoval, settingsFrom } from './model.js';
 import { RandomTraversal } from './queue.js';
 import { Sidebar } from './sidebar.js';
 
@@ -103,7 +103,7 @@ export function start() {
       snapshot,
       status,
       loading,
-      nativeVisible: nativeVisible || queue !== 'active',
+      nativeVisible,
       countsAgree: native.filtered || !Number.isSafeInteger(native.total) || native.total === snapshot?.total,
       videos: snapshot?.videos ?? empty,
       filtered,
@@ -293,6 +293,7 @@ export function start() {
       snapshot = null;
       account = null;
       settings = settingsFrom();
+      nativeVisible = false;
       filtered = empty;
       playable = empty;
     }
@@ -307,7 +308,7 @@ export function start() {
     if (mounted) {
       sidebar = new Sidebar(container, {
         update: (key, value) => save({ ...settings, [key]: value },
-          !['uploaderSort', 'uploaderLink', 'copyBvid'].includes(key)),
+          key !== 'uploaderSort' && !cardSettingKeys.includes(key)),
         uploader: (uid, checked) => {
           const ids = new Set(settings.uploaderIds);
           if (checked) ids.add(uid);
@@ -315,8 +316,8 @@ export function start() {
           save({ ...settings, uploaderIds: [...ids] });
         },
         'clear-uploaders': () => save({ ...settings, uploaderIds: [] }),
-        reset: () => save({ ...defaults, uploaderSort: settings.uploaderSort,
-          uploaderLink: settings.uploaderLink, copyBvid: settings.copyBvid }),
+        reset: () => save({ ...settings, uploaderIds: defaults.uploaderIds, title: defaults.title,
+          duration: defaults.duration, sort: defaults.sort, direction: defaults.direction, mode: defaults.mode }),
         toggle: () => {
           save({ ...settings, enabled: !settings.enabled }, false);
           if (settings.enabled) refresh({ force: true });
@@ -366,6 +367,7 @@ export function start() {
       snapshot = null;
       account = null;
       settings = settingsFrom();
+      nativeVisible = false;
       random.reset();
       compute();
       if (state.account) refresh({ force: true });

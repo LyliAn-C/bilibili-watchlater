@@ -306,11 +306,33 @@ try {
   assert.equal(await evaluate(`${menu}.open`), false);
   assert.equal(await evaluate(`${panel}.querySelectorAll('.filters > .uploaders, .filters > [data-key="title"]').length`), 2);
   assert.equal(await evaluate(`${menu}.querySelectorAll('details').length`), 0);
-  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 8);
+  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 10);
   await trustedClick('.more-settings > summary');
   await until(`${menu}.open`);
   assert.equal(await evaluate(panelHeight), baseHeight);
   assert.ok(await evaluate(viewportHeight) < baseResultsHeight);
+  const originalList = 'getComputedStyle(document.querySelector("#playlist-video-action-list-body")).display';
+  const nativeButton = '[data-action="native"]';
+  const nativeLabel = `${panel}.querySelector('${nativeButton}').textContent`;
+  assert.ok((await evaluate(status)).includes('使用原生队列'));
+  assert.equal(await evaluate(originalList), 'none');
+  assert.equal(await evaluate(nativeLabel), '开启原生列表');
+  await trustedClick(nativeButton);
+  assert.equal(await evaluate(originalList), 'block');
+  assert.equal(await evaluate(nativeLabel), '关闭原生列表');
+  await trustedClick(nativeButton);
+  assert.equal(await evaluate(originalList), 'none');
+  assert.equal(await evaluate(nativeLabel), '开启原生列表');
+  const details = `${panel}.querySelector('.result .details').textContent`;
+  assert.match(await evaluate(details), /发布 .*加入 /);
+  await trustedClick('[data-key="showAddedDate"]');
+  assert.match(await evaluate(details), /发布 /);
+  assert.doesNotMatch(await evaluate(details), /加入 /);
+  await trustedClick('[data-key="showPublishedDate"]');
+  await trustedClick('[data-key="showAddedDate"]');
+  assert.match(await evaluate(details), /加入 /);
+  assert.doesNotMatch(await evaluate(details), /发布 /);
+  console.log('PASS independent card dates and native list visibility with all uploaders selected');
   await trustedClick('.uploaders > summary');
   assert.equal(await evaluate(panelHeight), baseHeight);
   await trustedClick('.uploaders > summary');
@@ -418,7 +440,7 @@ try {
     const shot = await command('Page.captureScreenshot', { format: 'png' });
     await writeFile('dist/sidebar-synthetic-preview.png', Buffer.from(shot.data, 'base64'));
   }
-  await evaluate(`for (const field of ${panel}.querySelectorAll('.card-options input')) {
+  await evaluate(`for (const field of ${panel}.querySelectorAll('[data-key="uploaderLink"], [data-key="copyBvid"]')) {
     field.checked = false; field.dispatchEvent(new Event('change'));
   }`);
   assert.equal(await evaluate(`${panel}.querySelectorAll('.copy-bvid, a.card-action').length`), 0);
@@ -485,12 +507,15 @@ try {
   await until(`${totals}.includes("全量 21 条")`);
   await command('Page.navigate', { url: origin + anchor + '?reload=1' });
   await until(`${panel}?.querySelector('[data-key="title"]').value === "视频 2"`);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-key="showAddedDate"]').checked`), true);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-key="showPublishedDate"]').checked`), false);
   await trustedClick(`button[data-bwlo-delete="${id(1)}"]`);
   await until(dialogOpen);
   const deletesBeforeAccountChange = deleteRequests;
   uid = 9002;
   await evaluate('site.changeAccount(9002)');
   await until(`${status}?.includes("使用原生队列")`);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-key="showPublishedDate"]').checked`), true);
   assert.equal(await evaluate(dialogOpen), false);
   assert.equal(deleteRequests, deletesBeforeAccountChange);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');

@@ -163,9 +163,14 @@ test('A07 validates UID and persisted fields', () => {
   assert.deepEqual(settingsFrom({ uploaderIds: [8, '8', {}, '-1'], duration: '__proto__', enabled: false }), {
     enabled: false, uploaderIds: ['8'], uploaderSort: 'count', title: '', duration: 'all',
     sort: 'addedAt', direction: 'desc', mode: 'sequence', uploaderLink: true, copyBvid: true,
+    showAddedDate: true, showPublishedDate: true,
   });
   assert.equal(settingsFrom({ uploaderLink: false }).uploaderLink, false);
   assert.equal(settingsFrom({ copyBvid: false }).copyBvid, false);
+  const dates = settingsFrom({ showAddedDate: false });
+  assert.equal(dates.showAddedDate, false);
+  assert.equal(dates.showPublishedDate, true);
+  assert.equal(hasCustomQueue(dates), false);
 });
 
 test('A05 shuffle visits only matches once across document reloads and terminates', () => {

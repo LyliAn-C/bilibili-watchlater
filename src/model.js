@@ -9,7 +9,11 @@ export const defaults = Object.freeze({
   mode: 'sequence',
   uploaderLink: true,
   copyBvid: true,
+  showAddedDate: true,
+  showPublishedDate: true,
 });
+
+export const cardSettingKeys = Object.freeze(['uploaderLink', 'copyBvid', 'showAddedDate', 'showPublishedDate']);
 
 export const durationRanges = Object.freeze({
   all: [0, Infinity],
@@ -36,6 +40,8 @@ export function settingsFrom(value) {
     mode: input.mode === 'random' ? 'random' : 'sequence',
     uploaderLink: input.uploaderLink !== false,
     copyBvid: input.copyBvid !== false,
+    showAddedDate: input.showAddedDate !== false,
+    showPublishedDate: input.showPublishedDate !== false,
   };
 }
 

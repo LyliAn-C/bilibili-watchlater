@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.9 — 2026-12-04
+
+- Add separate saved settings for displaying a video's added date and publication date.
+- Hide the native list by default once the organizer has loaded, including in the all-uploaders view. Keep original playback behavior independent of list visibility.
+
 ## 1.0.0-rc.8 — 2026-12-04
 
 - Fit the sidebar between its page position and the bottom of the visible viewport, leaving a small gap.
