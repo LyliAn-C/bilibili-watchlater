@@ -72,20 +72,20 @@ function card(video, view, actions) {
   info.append(title, byline);
   const details = element('div', 'meta details');
   if (video.bvid && settings.copyBvid) {
-    const copy = element('button', 'card-action copy-bvid', video.bvid);
+    const copy = element('button', 'card-action copy-bvid', settings.showBvid ? video.bvid : '复制 BV 号');
     copy.type = 'button';
-    copy.setAttribute('aria-label', `复制 ${video.bvid}`);
+    copy.setAttribute('aria-label', settings.showBvid ? `复制 ${video.bvid}` : '复制 BV 号');
     copy.title = '复制 BV 号';
     copy.addEventListener('click', () => actions.copy(video.bvid));
     details.append(copy);
-  } else if (video.bvid) {
+  } else if (video.bvid && settings.showBvid) {
     details.append(video.bvid);
   }
-  const dates = [video.uploaderUid && `UID ${video.uploaderUid}`,
+  const metadata = [settings.showUploaderUid && video.uploaderUid && `UID ${video.uploaderUid}`,
     settings.showPublishedDate && video.publishedAt && `发布 ${when.format(video.publishedAt * 1000)}`,
     settings.showAddedDate && video.addedAt && `加入 ${when.format(video.addedAt * 1000)}`].filter(Boolean);
-  if (dates.length) details.append((video.bvid ? ' · ' : '') + dates.join(' · '));
-  info.append(details);
+  if (metadata.length) details.append((details.hasChildNodes() ? ' · ' : '') + metadata.join(' · '));
+  if (details.hasChildNodes()) info.append(details);
   row.append(info);
   if (video.bvid && video.aid) {
     const remove = element('button', 'card-action remove-video', '删除');
@@ -159,7 +159,9 @@ export class Sidebar {
               </div>
               <div class="row card-options">
                 <label><input type="checkbox" data-key="uploaderLink"> 点击 UP 主打开主页</label>
-                <label><input type="checkbox" data-key="copyBvid"> 点击 BV 号复制</label>
+                <label><input type="checkbox" data-key="copyBvid"> 启用 BV 号复制</label>
+                <label><input type="checkbox" data-key="showUploaderUid"> 显示 UID</label>
+                <label><input type="checkbox" data-key="showBvid"> 显示 BV 号</label>
                 <label><input type="checkbox" data-key="showAddedDate"> 显示加入日期</label>
                 <label><input type="checkbox" data-key="showPublishedDate"> 显示发布日期</label>
               </div>

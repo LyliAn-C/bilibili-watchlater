@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.11 — 2026-12-04
+
+- Add independent saved controls for showing uploader UID and the BV identifier on cards. A generic copy button remains available when the BV identifier is hidden and copying is enabled.
+
 ## 1.0.0-rc.10 — 2026-12-04
 
 - Keep the sidebar height stable when the page scrolls. Size it from its document position and viewport height in CSS pixels, including at 125% device scaling.

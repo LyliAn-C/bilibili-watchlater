@@ -306,7 +306,7 @@ try {
   assert.equal(await evaluate(`${menu}.open`), false);
   assert.equal(await evaluate(`${panel}.querySelectorAll('.filters > .uploaders, .filters > [data-key="title"]').length`), 2);
   assert.equal(await evaluate(`${menu}.querySelectorAll('details').length`), 0);
-  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 10);
+  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 12);
   await trustedClick('.more-settings > summary');
   await until(`${menu}.open`);
   assert.equal(await evaluate(panelHeight), baseHeight);
@@ -333,6 +333,26 @@ try {
   assert.match(await evaluate(details), /加入 /);
   assert.doesNotMatch(await evaluate(details), /发布 /);
   console.log('PASS independent card dates and native list visibility with all uploaders selected');
+  const copyControl = `${panel}.querySelector('.result .copy-bvid')`;
+  assert.match(await evaluate(details), /UID /);
+  assert.equal(await evaluate(`${copyControl}.textContent`), id(0));
+  await trustedClick('[data-key="showUploaderUid"]');
+  assert.doesNotMatch(await evaluate(details), /UID /);
+  assert.ok((await evaluate(details)).includes(id(0)));
+  await trustedClick('[data-key="showBvid"]');
+  assert.equal(await evaluate(`${copyControl}.textContent`), '复制 BV 号');
+  assert.equal(await evaluate(`${copyControl}.getAttribute('aria-label')`), '复制 BV 号');
+  assert.ok(!(await evaluate(details)).includes(id(0)));
+  await trustedClick('[data-key="copyBvid"]');
+  assert.equal(await evaluate(`Boolean(${copyControl})`), false);
+  assert.match(await evaluate(details), /^加入 /);
+  await trustedClick('[data-key="showBvid"]');
+  assert.equal(await evaluate(`Boolean(${copyControl})`), false);
+  assert.ok((await evaluate(details)).startsWith(id(0)));
+  await trustedClick('[data-key="copyBvid"]');
+  await trustedClick('[data-key="showBvid"]');
+  assert.equal(await evaluate(`${copyControl}.textContent`), '复制 BV 号');
+  console.log('PASS UID visibility and all BV display and copy combinations');
   await trustedClick('.uploaders > summary');
   assert.equal(await evaluate(panelHeight), baseHeight);
   await trustedClick('.uploaders > summary');
@@ -452,6 +472,7 @@ try {
     permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin,
   }, null);
   const beforeCopy = await evaluate('site.bvid');
+  assert.equal(await evaluate(`${panel}.querySelector('${fromCard} .copy-bvid').textContent`), '复制 BV 号');
   await trustedClick(`${fromCard} .copy-bvid`);
   await until(`!${notice}.hidden && ${notice}.textContent === "已复制 BV 号"`);
   assert.equal(await evaluate('navigator.clipboard.readText()'), id(1));
@@ -536,6 +557,8 @@ try {
   await until(`${panel}?.querySelector('[data-key="title"]').value === "视频 2"`);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="showAddedDate"]').checked`), true);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="showPublishedDate"]').checked`), false);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-key="showUploaderUid"]').checked`), false);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-key="showBvid"]').checked`), false);
   await trustedClick(`button[data-bwlo-delete="${id(1)}"]`);
   await until(dialogOpen);
   const deletesBeforeAccountChange = deleteRequests;
@@ -543,6 +566,7 @@ try {
   await evaluate('site.changeAccount(9002)');
   await until(`${status}?.includes("使用原生队列")`);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="showPublishedDate"]').checked`), true);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-key="showBvid"]').checked`), true);
   assert.equal(await evaluate(dialogOpen), false);
   assert.equal(deleteRequests, deletesBeforeAccountChange);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');
