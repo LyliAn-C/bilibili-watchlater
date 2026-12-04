@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Bilibili Watch Later Organizer",
   "description": "在 Bilibili 稍后再看播放页按 UP 主筛选、排序并管理观看队列。",
-  "version": "1.0.0.6",
-  "version_name": "1.0.0-rc.6",
+  "version": "1.0.0.7",
+  "version_name": "1.0.0-rc.7",
   "minimum_chrome_version": "116",
   "permissions": ["storage"],
   "content_scripts": [

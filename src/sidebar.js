@@ -120,50 +120,57 @@ export class Sidebar {
       <div class="status" role="status"></div>
       <div class="quick-notice" role="status" hidden></div>
       <div class="controls" hidden>
-        <details class="uploaders">
-          <summary>全部 UP 主</summary>
-          <div class="uploader-tools">
-            <input type="search" class="uploader-query" placeholder="搜索 UP 主或 UID" aria-label="搜索 UP 主或 UID" maxlength="100">
-            <select data-key="uploaderSort" aria-label="UP 主排序">
-              <option value="count">按数量</option><option value="name">按名称</option>
-            </select>
-            <button type="button" data-action="clear-uploaders">清空</button>
-          </div>
-          <div class="uploader-list" role="group" aria-label="筛选 UP 主"></div>
-        </details>
-        <input type="search" data-key="title" placeholder="仅搜索视频标题" aria-label="搜索视频标题" maxlength="200">
-        <details class="more-settings">
-          <summary>更多设置</summary>
-          <div class="settings-content">
-            <div class="row">
-              <select data-key="sort" aria-label="稿件排序">
-                <option value="addedAt">加入时间</option><option value="publishedAt">发布时间</option><option value="durationSec">时长</option>
+        <div class="filters">
+          <details class="uploaders">
+            <summary>全部 UP 主</summary>
+            <div class="uploader-tools">
+              <input type="search" class="uploader-query" placeholder="搜索 UP 主或 UID" aria-label="搜索 UP 主或 UID" maxlength="100">
+              <select data-key="uploaderSort" aria-label="UP 主排序">
+                <option value="count">按数量</option><option value="name">按名称</option>
               </select>
-              <select data-key="direction" aria-label="稿件排序方向">
-                <option value="desc">降序</option><option value="asc">升序</option>
-              </select>
-              <select data-key="duration" aria-label="时长区间">
-                <option value="all">全部时长</option><option value="short">少于 10 分钟</option>
-                <option value="medium">10–30 分钟</option><option value="long">30–60 分钟</option><option value="extra">60 分钟及以上</option>
-              </select>
+              <button type="button" data-action="clear-uploaders">清空</button>
             </div>
-            <div class="row">
-              <select data-key="mode" aria-label="增强播放模式">
-                <option value="sequence">顺序播放</option><option value="random">随机播放</option>
-              </select>
-              <button type="button" data-action="reset">重置条件</button>
-              <button type="button" data-action="native">查看原生列表</button>
+            <div class="uploader-list" role="group" aria-label="筛选 UP 主"></div>
+          </details>
+          <input type="search" data-key="title" placeholder="仅搜索视频标题" aria-label="搜索视频标题" maxlength="200">
+          <details class="more-settings">
+            <summary>更多设置</summary>
+            <div class="settings-content">
+              <div class="row">
+                <select data-key="sort" aria-label="稿件排序">
+                  <option value="addedAt">加入时间</option><option value="publishedAt">发布时间</option><option value="durationSec">时长</option>
+                </select>
+                <select data-key="direction" aria-label="稿件排序方向">
+                  <option value="desc">降序</option><option value="asc">升序</option>
+                </select>
+                <select data-key="duration" aria-label="时长区间">
+                  <option value="all">全部时长</option><option value="short">少于 10 分钟</option>
+                  <option value="medium">10–30 分钟</option><option value="long">30–60 分钟</option><option value="extra">60 分钟及以上</option>
+                </select>
+              </div>
+              <div class="row">
+                <select data-key="mode" aria-label="增强播放模式">
+                  <option value="sequence">顺序播放</option><option value="random">随机播放</option>
+                </select>
+                <button type="button" data-action="reset">重置条件</button>
+                <button type="button" data-action="native">查看原生列表</button>
+              </div>
+              <div class="row card-options">
+                <label><input type="checkbox" data-key="uploaderLink"> 点击 UP 主打开主页</label>
+                <label><input type="checkbox" data-key="copyBvid"> 点击 BV 号复制</label>
+              </div>
             </div>
-            <div class="row card-options">
-              <label><input type="checkbox" data-key="uploaderLink"> 点击 UP 主打开主页</label>
-              <label><input type="checkbox" data-key="copyBvid"> 点击 BV 号复制</label>
-            </div>
-          </div>
-        </details>
+          </details>
+        </div>
         <div class="totals" aria-live="polite"></div>
-        <div class="empty" hidden>没有匹配的视频。<button type="button" data-action="reset">清除条件</button></div>
-        <ol class="results" aria-label="筛选结果" tabindex="0"></ol>
-        <button type="button" class="more" hidden>显示更多结果</button>
+        <div id="bwlo-results-area" class="results-viewport" role="region" aria-label="筛选结果" tabindex="0">
+          <div class="empty" hidden>没有匹配的视频。<button type="button" data-action="reset">清除条件</button></div>
+          <ol class="results"></ol>
+          <div class="result-sentinel" aria-hidden="true" hidden></div>
+        </div>
+        <footer>
+          <button type="button" data-action="resize" aria-controls="bwlo-results-area" aria-expanded="false">显示更多结果</button>
+        </footer>
       </div>
       <dialog aria-labelledby="bwlo-remove-title">
         <strong id="bwlo-remove-title">从稍后再看删除 1 条视频？</strong>
@@ -187,11 +194,13 @@ export class Sidebar {
       if (!event.defaultPrevented) actions.removeUnavailable();
     });
     this.limit = batchSize;
-    this.$('.more').addEventListener('click', () => {
+    this.resultObserver = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting || !this.view || this.limit >= this.view.filtered.length) return;
       const start = this.limit;
       this.limit += batchSize;
       this.renderRows(start);
-    });
+    }, { root: this.$('.results-viewport'), rootMargin: '0px 0px 140px 0px' });
+    this.resultObserver.observe(this.$('.result-sentinel'));
     this.$('.uploader-query').addEventListener('input', () => this.renderUploaders());
     this.root.querySelectorAll('[data-key]').forEach((field) => {
       field.addEventListener(field.type === 'search' ? 'input' : 'change', () => {
@@ -241,7 +250,7 @@ export class Sidebar {
     for (const video of filtered.slice(start, this.limit)) fragment.append(card(video, this.view, this.actions));
     if (start) results.append(fragment);
     else results.replaceChildren(fragment);
-    this.$('.more').hidden = this.limit >= filtered.length;
+    this.$('.result-sentinel').hidden = this.limit >= filtered.length;
   }
 
   confirmDelete(video) {
@@ -271,7 +280,10 @@ export class Sidebar {
     const previous = this.view;
     this.view = view;
     if (previous?.account !== view.account && this.$('dialog').open) this.$('dialog').close();
-    const { settings, snapshot, status, nativeVisible, countsAgree } = view;
+    const { settings, snapshot, status, nativeVisible, countsAgree, expanded } = view;
+    const section = this.$('section');
+    section.classList.toggle('expanded', expanded);
+    section.classList.toggle('disabled', !settings.enabled);
     this.$('.status').textContent = status;
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';
     this.$('[data-action="refresh"]').disabled = !settings.enabled || view.loading;
@@ -279,6 +291,9 @@ export class Sidebar {
     this.host.classList.toggle('bwlo-hide-native', Boolean(snapshot?.complete && settings.enabled &&
       !nativeVisible && !view.loading));
     if (!settings.enabled || !snapshot) return;
+    const resize = this.$('[data-action="resize"]');
+    resize.textContent = expanded ? '收起结果' : '显示更多结果';
+    resize.setAttribute('aria-expanded', String(expanded));
     this.root.querySelectorAll('[data-key]').forEach((field) => {
       const value = settings[field.dataset.key];
       if (field.type === 'checkbox') field.checked = value;
@@ -295,7 +310,7 @@ export class Sidebar {
     }
     this.$('.empty').hidden = view.filtered.length !== 0;
     if (previous?.filtered !== view.filtered) {
-      const results = this.$('.results');
+      const results = this.$('.results-viewport');
       const preserve = previous?.snapshot !== snapshot;
       if (!preserve) this.limit = batchSize;
       const scroll = preserve ? results.scrollTop : 0;
@@ -309,6 +324,7 @@ export class Sidebar {
 
   destroy() {
     clearTimeout(this.noticeTimer);
+    this.resultObserver.disconnect();
     this.host.remove();
   }
 }

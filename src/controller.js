@@ -53,6 +53,7 @@ export function start() {
   let error = null;
   let note = '';
   let nativeVisible = false;
+  let expanded = false;
   let filtered = empty;
   let playable = empty;
   let checkedAt = 0;
@@ -101,6 +102,7 @@ export function start() {
     sidebar?.update({
       settings,
       snapshot,
+      expanded,
       status,
       loading,
       nativeVisible: nativeVisible || queue !== 'active',
@@ -328,6 +330,10 @@ export function start() {
         refresh: () => refresh({ force: true }),
         native: () => {
           nativeVisible = !nativeVisible;
+          draw();
+        },
+        resize: () => {
+          expanded = !expanded;
           draw();
         },
         removeUnavailable: () => {

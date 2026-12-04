@@ -1,10 +1,10 @@
 # Bilibili Watch Later Organizer
 
-Bilibili 稍后再看增强插件 **1.0.0-rc.6**。在 B 站稍后再看播放页的原生侧栏中按 UP 主 UID、标题和时长筛选，可按加入时间、发布时间或时长排序，并将筛选结果用于增强顺序或随机播放。设置按 B 站账号保存在本机。
+Bilibili 稍后再看增强插件 **1.0.0-rc.7**。在 B 站稍后再看播放页的原生侧栏中按 UP 主 UID、标题和时长筛选，可按加入时间、发布时间或时长排序，并将筛选结果用于增强顺序或随机播放。设置按 B 站账号保存在本机。
 
 ## 安装与使用
 
-1. 在项目的 `dist` 中找到 `unpacked-1.0.0-rc.6`。也可以将候选 ZIP 解压到固定目录，确认该目录根部能看到 `manifest.json`。如果仍加载着旧版，请先停用或更换旧目录，避免两个版本同时生效。
+1. 在项目的 `dist` 中找到 `unpacked-1.0.0-rc.7`。也可以将候选 ZIP 解压到固定目录，确认该目录根部能看到 `manifest.json`。如果仍加载着旧版，请先停用或更换旧目录，避免两个版本同时生效。
 2. 在 Chrome 116+ 地址栏打开 `chrome://extensions`，开启右上角的 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选择第 1 步的目录。更新文件后，在扩展卡片上点击重新加载，再刷新 B 站页面。
 4. 在 B 站正常登录，从稍后再看管理页选择无筛选的 **播放全部**。已打开的播放页需要刷新。侧栏标题下会出现 **筛选与队列**。
@@ -12,6 +12,7 @@ Bilibili 稍后再看增强插件 **1.0.0-rc.6**。在 B 站稍后再看播放�
 6. 在**更多设置**中，**原生列表与删除**显示原生列表和原生删除入口，**重置条件**将下一条交回原生队列。**关闭增强**恢复原生列表和播放，并记住当前账号的关闭偏好。禁用或移除扩展后刷新已经打开的播放页。
 7. 点击卡片正文、封面或空白处切换视频。UP 主名称在新标签页打开主页，点击 BV 号会复制并显示短提示，两项可在**更多设置**分别关闭。
 8. 卡片的**删除**会在侧栏弹出单条确认。点**确认删除**后走 B 站原生删除流程，成功后更新两处列表。删除其它视频时继续当前播放。删除正在播放的视频时，按筛选顺序播放下一条可播视频，结果末尾回到该结果的第一条。当前筛选无可播视频时，清空视频筛选并播放全部列表的第一条可播视频。原生随机模式仍遵守 B 站删除限制。
+9. 展开筛选或设置时，增强面板保持选定高度，结果区使用剩余空间。滚动到结果列表底部会继续显示下一批。**显示更多结果**将面板加高三分之一，**收起结果**恢复默认高度。
 
 顺序播放从当前稿件在结果中的位置继续。如果当前稿件不在结果里，下一次交接从第一条可播放结果开始。随机模式每轮最多访问各匹配稿件一次。空结果或队列末尾停止增强交接。多 P 的稿件内切换和播放器的自动连播开关继续由 B 站处理。
 
@@ -29,7 +30,7 @@ Bilibili 稍后再看增强插件 **1.0.0-rc.6**。在 B 站稍后再看播放�
 
 Bilibili Watch Later Organizer extends the native Watch Later playlist sidebar in Chrome. It filters videos by uploader UID, title and duration, sorts by added date, publication date or duration, and uses the current result set for sequential or shuffled playback.
 
-1. Extract the candidate ZIP or use `dist/unpacked-1.0.0-rc.6`. Disable any earlier installation first.
+1. Extract the candidate ZIP or use `dist/unpacked-1.0.0-rc.7`. Disable any earlier installation first.
 2. Open `chrome://extensions` in Chrome 116+, enable **Developer mode**, then choose **Load unpacked** and select the directory containing `manifest.json`.
 3. Sign in to Bilibili through the site. Open **Watch Later → Play All** with the site's filters cleared, then refresh the playback tab.
 4. Use the uploader and title filters below the native sidebar header. Open **更多设置** for sorting, playback, card actions, and the original list. Choose **关闭增强** to disable the organizer for this account.
@@ -37,6 +38,8 @@ Bilibili Watch Later Organizer extends the native Watch Later playlist sidebar i
 Settings are local and scoped per Bilibili account. Video lists are held in memory. Real-account list counts, special videos and actual playback continuity still need acceptance testing. With the native sequence mode, an out-of-window switch can fetch a small window around the target and keep the organizer in the same document. Unsupported modes can still require page navigation.
 
 Click the card to play, use the uploader name to open their profile, or click the BV identifier to copy it and show a brief confirmation. The last two actions have independent toggles under **更多设置**. The **删除** button asks for confirmation and uses Bilibili's native removal flow. Playback continues if a different video is removed. If the current video is removed, the organizer advances to the next playable result, wraps to the first match, or clears the filters and starts at the first playable item in the full list when no matches remain.
+
+Filters and results share a fixed-height panel. Scroll the results to reveal additional batches. **显示更多结果** increases the panel height by one third, and **收起结果** returns it to the default height.
 
 ## Local development
 

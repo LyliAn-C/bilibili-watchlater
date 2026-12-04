@@ -293,19 +293,41 @@ try {
   console.log(`PASS A01/A08/A10 ${version.product}, unpacked load, two-page list, one sidebar`);
 
   const menu = `${panel}.querySelector('.more-settings')`;
-  const resultsTop = `${panel}.querySelector('.results').getBoundingClientRect().top`;
+  const section = `${panel}.querySelector('section')`;
+  const panelHeight = `${section}.getBoundingClientRect().height`;
+  const viewport = `${panel}.querySelector('.results-viewport')`;
+  const viewportHeight = `${viewport}.clientHeight`;
+  const resize = '[data-action="resize"]';
+  await until(`getComputedStyle(${section}).display === 'grid'`);
+  const baseHeight = await evaluate(panelHeight);
+  const baseResultsHeight = await evaluate(viewportHeight);
   assert.equal(await evaluate(`${menu}.open`), false);
-  assert.equal(await evaluate(`${panel}.querySelectorAll('.controls > .uploaders, .controls > [data-key="title"]').length`), 2);
+  assert.equal(await evaluate(`${panel}.querySelectorAll('.filters > .uploaders, .filters > [data-key="title"]').length`), 2);
   assert.equal(await evaluate(`${menu}.querySelectorAll('details').length`), 0);
   assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 8);
-  const collapsedTop = await evaluate(resultsTop);
   await trustedClick('.more-settings > summary');
   await until(`${menu}.open`);
-  assert.ok(await evaluate(resultsTop) > collapsedTop);
+  assert.equal(await evaluate(panelHeight), baseHeight);
+  assert.ok(await evaluate(viewportHeight) < baseResultsHeight);
+  await trustedClick('.uploaders > summary');
+  assert.equal(await evaluate(panelHeight), baseHeight);
+  await trustedClick('.uploaders > summary');
   await trustedClick('.more-settings > summary');
   await until(`!${menu}.open`);
-  assert.equal(await evaluate(resultsTop), collapsedTop);
-  console.log('PASS shared collapsible settings with uploader and title controls outside');
+  assert.equal(await evaluate(viewportHeight), baseResultsHeight);
+  await trustedClick(resize);
+  const expandedHeight = await evaluate(panelHeight);
+  assert.ok(Math.abs(expandedHeight - baseHeight * 4 / 3) < 1);
+  assert.ok(await evaluate(viewportHeight) > baseResultsHeight);
+  assert.equal(await evaluate(`${panel}.querySelector('${resize}').textContent`), '收起结果');
+  await setTitle('no such title');
+  assert.equal(await evaluate(panelHeight), expandedHeight);
+  assert.equal(await evaluate(`${panel}.querySelector('.empty').hidden`), false);
+  await trustedClick(resize);
+  assert.equal(await evaluate(panelHeight), baseHeight);
+  assert.equal(await evaluate(`${panel}.querySelector('${resize}').textContent`), '显示更多结果');
+  await setTitle('');
+  console.log('PASS stable sidebar height, space reclaimed for results, and reversible one-third expansion');
 
   await setTitle('视频 3');
   await until(`${status}.includes("增强队列已启用")`);
@@ -490,6 +512,29 @@ try {
   await until(`${status}?.includes("暂未识别原生播放器")`);
   assert.equal(await evaluate('site.getPrevAndNextVideo === original'), true);
   console.log('PASS A09 unsupported native structure restores original handoff');
+
+  items = Array.from({ length: 85 }, (_, index) => {
+    const item = record(index);
+    item.arc_info.pic = '';
+    return item;
+  });
+  await command('Page.navigate', { url: origin + anchor + '?long-results=1' });
+  await until(`${totals}?.includes("全量 85 条")`);
+  await setTitle('');
+  const rows = `${panel}.querySelectorAll('.result').length`;
+  const longListHeight = await evaluate(panelHeight);
+  assert.equal(await evaluate(rows), 40);
+  const scrollToEnd = () => evaluate(`(() => {
+    const region = ${viewport};
+    region.scrollTop = region.scrollHeight;
+  })()`);
+  await scrollToEnd();
+  await until(`${rows} === 80`);
+  await scrollToEnd();
+  await until(`${rows} === 85`);
+  assert.equal(await evaluate(`${panel}.querySelector('.result-sentinel').hidden`), true);
+  assert.equal(await evaluate(panelHeight), longListHeight);
+  console.log('PASS all result batches become reachable by scrolling without resizing');
 
   const browserSession = sessionId;
   sessionId = undefined;

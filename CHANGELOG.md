@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.7 — 2026-12-04
+
+- Give the results the remaining space in a taller fixed-height panel. Opening settings or changing filters preserves the panel height.
+- Increase the panel height by one third with the results button and restore it with the same button. Reveal additional results by scrolling the list.
+
 ## 1.0.0-rc.6 — 2026-12-04
 
 - Keep the uploader selector and title search visible. Group the remaining filters, playback controls, and card options in one collapsed settings section.
