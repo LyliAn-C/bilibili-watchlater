@@ -118,6 +118,7 @@ export class Sidebar {
         <button type="button" data-action="toggle">关闭增强</button>
       </header>
       <div class="status" role="status"></div>
+      <div class="quick-notice" role="status" hidden></div>
       <div class="controls" hidden>
         <details class="uploaders">
           <summary>全部 UP 主</summary>
@@ -250,9 +251,16 @@ export class Sidebar {
     if (video.nativeIndex !== null) button.dataset.index = String(video.nativeIndex);
     else delete button.dataset.index;
     this.$('.remove-summary').textContent = `${video.title}（${video.bvid}）`;
-    this.$('.remove-effect').textContent = '可重新添加，原加入时间和位置可能改变。' +
-      (this.view.current === video.bvid ? ' 此稿件正在播放，B 站可能切换并播放另一条。' : '');
+    this.$('.remove-effect').textContent = '删除成功后会播放列表中的下一条。重新添加时，原加入时间和位置可能改变。';
     dialog.showModal();
+  }
+
+  toast(message) {
+    const notice = this.$('.quick-notice');
+    clearTimeout(this.noticeTimer);
+    notice.textContent = message;
+    notice.hidden = false;
+    this.noticeTimer = setTimeout(() => { notice.hidden = true; }, message.length <= 12 ? 1500 : 2800);
   }
 
   update(view) {
@@ -296,6 +304,7 @@ export class Sidebar {
   }
 
   destroy() {
+    clearTimeout(this.noticeTimer);
     this.host.remove();
   }
 }

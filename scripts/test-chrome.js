@@ -67,6 +67,7 @@ let mediaRequests = 0;
 let nativeWindowRequests = 0;
 let deleteRequests = 0;
 let refuseDelete = false;
+let duplicateTail = false;
 const anchor = '/list/watchlater';
 const id = (index) => record(index).bvid;
 
@@ -212,7 +213,9 @@ listeners.set('Fetch.requestPaused', async ({ requestId, request }) => {
       if (cursor) nativeWindowRequests += 1;
       else mediaRequests += 1;
       const start = cursor ? items.findIndex((item) => item.bvid === cursor) : (Number(url.searchParams.get('pn')) - 1) * 20;
-      data = { count: items.length, has_more: start + 20 < items.length, list: items.slice(start, start + 20) };
+      const list = items.slice(start, start + 20);
+      if (!cursor && duplicateTail && start === 20) list.push(items[0]);
+      data = { count: items.length, has_more: start + 20 < items.length, list };
     }
     assert.ok(data, `Unexpected API request ${url.pathname}`);
     content = JSON.stringify({ code: url.searchParams.has('mockRefusal') ? -400 : 0, data });
@@ -241,6 +244,7 @@ async function until(expression) {
 const panel = 'document.querySelector(".bwlo-sidebar")?.shadowRoot';
 const status = `${panel}?.querySelector(".status").textContent`;
 const totals = `${panel}?.querySelector(".totals").textContent`;
+const notice = `${panel}?.querySelector(".quick-notice")`;
 const setTitle = (title) => evaluate(`(() => {
   const field = ${panel}.querySelector('[data-key="title"]');
   field.value = ${JSON.stringify(title)};
@@ -351,7 +355,7 @@ try {
   }, null);
   const beforeCopy = await evaluate('site.bvid');
   await trustedClick(`${fromCard} .copy-bvid`);
-  await until(`${status}.includes("BV 号已复制")`);
+  await until(`!${notice}.hidden && ${notice}.textContent === "已复制 BV 号"`);
   assert.equal(await evaluate('navigator.clipboard.readText()'), id(1));
   assert.equal(await evaluate('site.bvid'), beforeCopy);
   await trustedClick(fromCard, true);
@@ -383,14 +387,16 @@ try {
   assert.equal(deleteRequests, 0);
   refuseDelete = true;
   await confirmDelete(last);
-  await until(`${status}.includes("删除失败")`);
+  await until(`!${notice}.hidden && ${notice}.textContent.includes("删除失败")`);
   assert.equal(deleteRequests, 1);
   assert.equal(await evaluate('site.listTotal'), 25);
   assert.equal(await evaluate(`${totals}.includes("全量 25 条")`), true);
   refuseDelete = false;
+  await evaluate(`site.switchVideo({ bvid: "${id(24)}" });`);
   await evaluate('site.validResourceList = site.validResourceList.slice(0, 20)');
   await confirmDelete(last);
   await until(`${totals}.includes("全量 24 条")`);
+  await until(`site.bvid === "${id(1)}"`);
   assert.equal(await evaluate('site.listTotal'), 24);
   assert.equal(await evaluate('window.detachedDestroyed'), true);
   assert.equal(await evaluate(`Boolean(${panel}.querySelector('${last}'))`), false);
@@ -406,15 +412,21 @@ try {
   assert.equal(mediaRequests, mediaBeforeDelete + 1);
   await confirmDelete(`button[data-bwlo-delete="${id(19)}"]`);
   await until(`${totals}.includes("全量 22 条")`);
+  await until(`site.bvid === "${id(20)}"`);
   assert.equal(await evaluate('site.listTotal'), 22);
   assert.equal(await evaluate(`site.resourceList.some(({ bvid }) => bvid === "${id(19)}")`), false);
-  console.log('PASS confirmed card delete, cancel/failure safety, native totals and immediate bidirectional sync');
+  await setTitle('视频 21');
+  await confirmDelete(`button[data-bwlo-delete="${id(20)}"]`);
+  await until(`${totals}.includes("全量 21 条") && site.bvid === "${id(0)}"`);
+  assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');
+  await setTitle('视频 2');
+  console.log('PASS confirmed deletion, native sync, filtered next, and fallback to all');
   await click('toggle');
   await until(`${panel}.querySelector(".controls").hidden`);
   assert.equal(await evaluate('site.getPrevAndNextVideo === original'), true);
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#playlist-video-action-list-body")).display'), 'block');
   await click('toggle');
-  await until(`${totals}.includes("全量 22 条")`);
+  await until(`${totals}.includes("全量 21 条")`);
   await command('Page.navigate', { url: origin + anchor + '?reload=1' });
   await until(`${panel}?.querySelector('[data-key="title"]').value === "视频 2"`);
   await trustedClick(`button[data-bwlo-delete="${id(1)}"]`);
@@ -427,6 +439,25 @@ try {
   assert.equal(deleteRequests, deletesBeforeAccountChange);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');
   console.log('PASS A06/A07 synthetic native mutation, disable/enable, settings reload and account isolation');
+
+  duplicateTail = true;
+  await click('refresh');
+  await until(`${status}.includes("分页数据不一致") && ${totals}.includes("已加载 21 条")`);
+  await setTitle('视频 2');
+  await trustedClick(`${cardSelector(id(1))} .copy-bvid`);
+  await until(`!${notice}.hidden && ${notice}.textContent === "已复制 BV 号"`);
+  assert.equal(await evaluate(`${status}.includes("分页数据不一致")`), true);
+  await until(`${notice}.hidden`);
+  const partialTarget = `button[data-bwlo-delete="${id(1)}"]`;
+  assert.equal(await evaluate(`${panel}.querySelector('${partialTarget}').getAttribute('aria-disabled')`), 'false');
+  const beforePartialDelete = deleteRequests;
+  duplicateTail = false;
+  await confirmDelete(partialTarget);
+  await until(`${totals}.includes("已加载 20 条") && site.bvid === "${id(21)}"`);
+  assert.equal(deleteRequests, beforePartialDelete + 1);
+  assert.equal(await evaluate('site.listTotal'), 20);
+  await until(`${totals}.includes("全量 20 条")`);
+  console.log('PASS known card stays deletable with incomplete pagination, then syncs and resumes playback');
 
   await setTitle('视频 2');
   await until(`${status}?.includes("增强队列已启用")`);

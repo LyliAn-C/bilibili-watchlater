@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.4 — 2026-12-04
+
+- Allow confirmed single-item removal for identified cards while full-list pagination is unresolved. Verify an empty follow-up page when the declared total is reached but the last-page flag still says more.
+- Continue from the next playable item in filtered order after a confirmed removal. Clear filters and start from the full list when the filtered queue has no playable entries.
+- Show a brief clipboard notification independently of pagination or playback status.
+
 ## 1.0.0-rc.3 — 2026-12-04
 
 - Open the single-item confirmation within the sidebar. Execute deletion on a Bilibili row component and report success, failure, or unavailable native mode.

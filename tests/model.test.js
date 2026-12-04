@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ListError, matchesSnapshotHead, normalizeVideo, readList } from '../src/data.js';
-import { isId, settingsFrom, filterVideos, groupUploaders, hasCustomQueue, summarize } from '../src/model.js';
+import { isId, settingsFrom, filterVideos, groupUploaders, hasCustomQueue, nextAfterRemoval, summarize } from '../src/model.js';
 import { RandomTraversal } from '../src/queue.js';
 import { record, pagedFixture } from './fixtures.js';
 
@@ -39,6 +39,23 @@ test('T01 detects duplicates, early end, mutation, and transport failure', async
     assert.ok(result.videos.length >= 20 && result.videos.length < 722);
     assert.equal(new Set(result.videos.map(({ key }) => key)).size, result.videos.length);
   }
+});
+
+test('an inconsistent last-page flag requires an empty page with the same total', async () => {
+  const records = baseline.slice(0, 45);
+  const pages = [];
+  const get = pagedFixture(records, (page, pn) => {
+    pages.push(pn);
+    return pn >= 3 ? { ...page, has_more: true } : page;
+  });
+  const result = await readList({ get, pace });
+  assert.equal(result.complete, true);
+  assert.equal(result.videos.length, 45);
+  assert.deepEqual(pages, [1, 2, 3, 4]);
+  const changed = await readList({ get: pagedFixture(records, (page, pn) =>
+    pn === 3 ? { ...page, has_more: true } : pn === 4 ? { ...page, count: 46 } : page), pace });
+  assert.equal(changed.complete, false);
+  assert.equal(changed.issue, 'changed');
 });
 
 test('pagination limits concurrency, preserves ordering and verifies a locally removed item', async () => {
@@ -99,6 +116,14 @@ test('normalization reads archive fields, sums parts, and fills only available m
 });
 
 const videos = baseline.slice(0, 10).map((item, index) => normalizeVideo(item, null, index));
+
+test('deletion advances in the current results, then falls back to all playable videos', () => {
+  const filtered = [videos[1], { ...videos[4], playable: false }, videos[7]];
+  assert.deepEqual(nextAfterRemoval(filtered, videos, videos[1].key), { video: videos[7], useAll: false });
+  assert.deepEqual(nextAfterRemoval(filtered, videos, videos[7].key), { video: videos[1], useAll: false });
+  assert.deepEqual(nextAfterRemoval([videos[1]], videos, videos[1].key), { video: videos[0], useAll: true });
+  assert.deepEqual(nextAfterRemoval([videos[1]], [videos[1]], videos[1].key), { video: null, useAll: true });
+});
 
 test('A02 groups by UID with disambiguation and exact counts', () => {
   assert.deepEqual(groupUploaders(videos, 'count', '同名作者').map(({ uid, count }) => [uid, count]), [

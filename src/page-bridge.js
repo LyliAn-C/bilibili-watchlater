@@ -12,7 +12,7 @@
   let pending = false;
   let requestNumber = 0;
   let armed = false;
-  let deleting = false;
+  let deleting = null;
 
   function supportedRoute() {
     return /^\/(?:list|medialist\/play)\/watchlater\/?$/.test(location.pathname);
@@ -186,7 +186,8 @@
       const result = original.apply(this, arguments);
       if (supportedRoute() && ['add', 'delete'].includes(data?.action)) {
         const aid = idPattern.test(data.video?.aid) ? String(data.video.aid) : null;
-        send('changed', { action: data.action, aid });
+        if (data.action === 'delete' && aid && deleting?.aid === aid) deleting.observed = true;
+        else send('changed', { action: data.action, aid });
       }
       return result;
     };
@@ -210,13 +211,17 @@
     } });
   }
 
-  function updateNativeAfterDelete(vm, item, loaded, nativeIndex) {
-    if (loaded) return vm.handleAfterDelete(item);
-    // The target is outside the loaded window. Keep its cursor window and update the positions.
-    const index = vm.playReverse ? vm.listTotal - 1 - nativeIndex : nativeIndex;
-    vm.setResourceList(vm.resourceList.map((entry) =>
-      entry.index > index ? { ...entry, index: entry.index - 1 } : entry));
-    vm.setListTotal(vm.listTotal - 1);
+  function updateNativeAfterDelete(vm, bvid, nativeIndex) {
+    const removed = vm.resourceList.find((entry) => entry.bvid === bvid);
+    const total = vm.listTotal;
+    const index = removed?.index ?? (nativeIndex === null ? null
+      : vm.playReverse ? total - 1 - nativeIndex : nativeIndex);
+    const remaining = vm.resourceList.filter((entry) => entry.bvid !== bvid).map((entry) =>
+      index !== null && index >= 0 && entry.index > index ? { ...entry, index: entry.index - 1 } : entry);
+    if (remaining.length && removed?.isHead) remaining[0] = { ...remaining[0], isHead: true };
+    if (remaining.length && removed?.isTail) remaining[remaining.length - 1] = { ...remaining.at(-1), isTail: true };
+    vm.setResourceList(remaining);
+    if (Number.isSafeInteger(total) && total > 0) vm.setListTotal(total - 1);
   }
 
   async function deleteFromCard(event) {
@@ -231,39 +236,44 @@
     const { bwloConfirmDelete: bvid, aid, index, account } = button.dataset;
     const status = (value) => send('delete-status', { status: value });
     const sameAccount = () => native === vm && state(vm).account === account;
+    if (pending) return status('busy');
     if (state(vm).deleteBlock || !sameAccount() || !bvidPattern.test(bvid) || !idPattern.test(aid) ||
         !Array.isArray(vm.resourceList)) return status('unsupported');
     const loaded = vm.resourceList.find((entry) => entry.bvid === bvid);
-    const nativeIndex = index === undefined ? null : Number(index);
-    if (loaded ? typeof vm.handleAfterDelete !== 'function' || String(loaded.aid) !== aid
-      : !Number.isSafeInteger(nativeIndex) || nativeIndex < 0 || nativeIndex >= vm.listTotal ||
+    const nativeIndex = index !== undefined && Number.isSafeInteger(Number(index)) ? Number(index) : null;
+    if ((loaded && String(loaded.aid) !== aid) ||
         typeof vm.setListTotal !== 'function' || typeof vm.setResourceList !== 'function') {
       return status('unsupported');
     }
-    const existing = loaded && vm.$children?.find((child) =>
-      child.$options?.name === 'ActionListItem' && child.info?.bvid === bvid && String(child.info.aid) === aid);
-    deleting = true;
+    deleting = { aid, observed: false };
     status('pending');
     let confirmed = false;
-    let detached;
+    let nativeSynced = false;
     let row;
     const success = () => { confirmed = true; };
     try {
       const item = loaded ?? { bvid, aid };
-      row = existing || (detached = createNativeRow(vm, item));
+      // The mounted row would also trigger the site's original next item.
+      row = createNativeRow(vm, item);
       if (!row || typeof row.itemDelete !== 'function' || typeof row.$on !== 'function') return status('unsupported');
       row.$on('delete', success);
       await row.itemDelete(item, event);
       if (!confirmed) return status('failed');
-      if (!existing && sameAccount()) await updateNativeAfterDelete(vm, item, loaded, nativeIndex);
-      status('done');
+      if (sameAccount()) {
+        updateNativeAfterDelete(vm, bvid, nativeIndex);
+        nativeSynced = true;
+      }
     } catch {
-      status(confirmed ? 'sync' : 'failed');
+      if (!confirmed) status('failed');
     } finally {
-      if (confirmed && sameAccount()) send('changed', { action: 'delete', bvid, aid });
+      const { observed } = deleting;
+      deleting = null;
+      if (sameAccount()) {
+        if (confirmed) send('card-deleted', { action: 'delete', bvid, aid, nativeSynced });
+        else if (observed) send('changed', { action: 'delete', bvid, aid });
+      }
       row?.$off?.('delete', success);
-      detached?.$destroy?.();
-      deleting = false;
+      row?.$destroy?.();
     }
   }
 

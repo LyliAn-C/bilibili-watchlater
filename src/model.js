@@ -91,3 +91,11 @@ export function summarize(videos) {
   return result;
 }
 
+export function nextAfterRemoval(results, all, removedKey) {
+  const position = results.findIndex((video) => video.key === removedKey);
+  const available = (video) => video.playable && video.key !== removedKey;
+  const next = results.slice(position + 1).find(available) ?? results.find(available);
+  return next ? { video: next, useAll: false }
+    : { video: all.find(available) ?? null, useAll: true };
+}
+

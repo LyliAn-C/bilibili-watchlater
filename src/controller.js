@@ -1,5 +1,5 @@
 import { ListError, listHead, matchesSnapshotHead, readFirstPage, readList } from './data.js';
-import { defaults, filterVideos, hasCustomQueue, isBvid, isId, settingsFrom } from './model.js';
+import { defaults, filterVideos, hasCustomQueue, isBvid, isId, nextAfterRemoval, settingsFrom } from './model.js';
 import { RandomTraversal } from './queue.js';
 import { Sidebar } from './sidebar.js';
 
@@ -109,7 +109,7 @@ export function start() {
       filtered,
       current: native.current ?? new URL(location.href).searchParams.get('bvid'),
       account,
-      canDelete: Boolean(snapshot?.complete && !loading && account && account === native.account &&
+      canDelete: Boolean(snapshot && account && account === native.account &&
         native.deleteBlock === null),
     });
   }
@@ -218,25 +218,37 @@ export function start() {
     syncTimer = setTimeout(() => refresh({ force: true, probe: true }), 750);
   }
 
-  function changed(data) {
+  function selectVideo(video) {
+    selected = false;
+    random.reset();
+    send('select', { bvid: video.bvid, aid: video.aid, type: video.type });
+    return selected;
+  }
+
+  function changed(data, fromCard = false) {
     if (!settings.enabled || !sidebar) return;
-    if (data.action === 'delete' && snapshot?.complete && account === native.account) {
+    if (data.action === 'delete' && snapshot && account === native.account) {
       const matches = snapshot.videos.filter((video) => isBvid(data.bvid)
         ? video.bvid === data.bvid
         : isId(data.aid) && video.aid === data.aid);
       if (matches.length === 1) {
         const removed = matches[0];
+        const allSettings = { ...settings, uploaderIds: [], title: '', duration: 'all' };
+        const replacement = fromCard
+          ? nextAfterRemoval(filtered, filterVideos(snapshot.videos, allSettings), removed.key) : null;
         task?.abort();
         const videos = snapshot.videos.filter((video) => video !== removed).map((video) =>
           removed.nativeIndex !== null && video.nativeIndex !== null && video.nativeIndex > removed.nativeIndex
             ? { ...video, nativeIndex: video.nativeIndex - 1 }
             : video);
-        snapshot = { ...snapshot, videos, total: snapshot.total - 1 };
+        snapshot = { ...snapshot, videos, total: Math.max(0, snapshot.total - 1) };
         head = null;
-        note = '已从稍后再看移除。';
-        compute();
+        if (replacement?.useAll) save(allSettings);
+        else compute();
+        if (replacement?.video) selectVideo(replacement.video);
       }
     }
+    if (fromCard) sidebar.toast(data.nativeSynced ? '已从稍后再看删除' : '已删除，原生侧栏暂未刷新。');
     scheduleSync();
   }
 
@@ -319,27 +331,21 @@ export function start() {
           draw();
         },
         removeUnavailable: () => {
-          note = loading ? '列表正在同步，请稍后再删除。' : ({
+          const message = ({
             random: '请将原生播单切回顺序模式，再从增强卡片删除。',
             filter: '请进入无筛选的原生播放全部页后再删除。',
           })[native.deleteBlock] ?? '当前无法连接原生删除，请使用原生列表。';
-          draw();
+          sidebar?.toast(message);
         },
         copy: async (bvid) => {
           try {
             await navigator.clipboard.writeText(bvid);
-            note = 'BV 号已复制。';
+            sidebar?.toast('已复制 BV 号');
           } catch {
-            note = '复制失败，可手动选中 BV 号。';
+            sidebar?.toast('复制失败，可手动选中 BV 号。');
           }
-          draw();
         },
-        play: (video) => {
-          selected = false;
-          random.reset();
-          send('select', { bvid: video.bvid, aid: video.aid, type: video.type });
-          return selected;
-        },
+        play: selectVideo,
       });
       draw();
     }
@@ -374,19 +380,20 @@ export function start() {
     }
   });
   receive('changed', changed);
+  receive('card-deleted', (data) => changed(data, true));
   document.addEventListener('bili-card-watch-later-change', scheduleSync);
   receive('delete-status', ({ status }) => {
-    note = ({
+    const message = ({
       failed: '删除失败，列表保持原状。',
-      unsupported: '当前原生模式或可用数据不支持删除此稿件。',
+      unsupported: '未找到该稿件的原生删除入口。',
       pending: '正在通过 B 站移除此稿件…',
-      done: '已从稍后再看移除。',
-      sync: '已删除，原生列表暂未同步，可刷新页面核对。',
-    })[status] ?? '';
-    draw();
+      busy: '正在切换视频，请稍后再删除。',
+    })[status];
+    if (message) sidebar?.toast(message);
   });
   receive('playback-status', () => {
     note = 'B 站暂未加载目标稿件，可稍后再点一次。';
+    sidebar?.toast(note);
     draw();
   });
   receive('selected', () => { selected = true; });

@@ -23,6 +23,18 @@ button:not(:disabled):hover, summary:hover, a:hover { color: #007da5; }
 :focus-visible { outline: 2px solid #007da5; outline-offset: 2px; }
 .status, .totals, .meta { color: #555d66; font-size: 12px; }
 .status { margin: 4px 0; }
+.quick-notice {
+  position: fixed;
+  inset: auto auto 24px 50%;
+  z-index: 2147483647;
+  transform: translateX(-50%);
+  max-width: min(360px, calc(100vw - 30px));
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: #242629;
+  color: #fff;
+  pointer-events: none;
+}
 .controls { display: grid; gap: 6px; }
 .uploaders { border: 1px solid #e3e5e7; border-radius: 6px; padding: 5px 7px; }
 .uploader-tools { margin: 6px 0; }

@@ -169,7 +169,8 @@ export async function readList({ signal, firstPage, progress = () => {}, get = r
       if (result.status === 'rejected') throw result.reason;
       const page = result.value;
       validatePage(page);
-      if (page.count !== total || (page.has_more && page.list.length === 0)) {
+      const confirmedEnd = pn > 1 && page.list.length === 0 && videos.length === total;
+      if (page.count !== total || (page.has_more && page.list.length === 0 && !confirmedEnd)) {
         throw new ListError('changed');
       }
       for (const item of page.list) {
@@ -184,11 +185,12 @@ export async function readList({ signal, firstPage, progress = () => {}, get = r
         videos.push(video);
       }
       progress(Math.min(videos.length, total), total);
-      if (issue || videos.length > total || (page.has_more && videos.length >= total)) {
+      if (issue || videos.length > total) {
         issue = 'changed';
         break;
       }
-      if (!page.has_more) {
+      // Some terminal pages may retain has_more. Verify just one more page once the count matches.
+      if (!page.has_more || confirmedEnd) {
         complete = videos.length === total;
         if (!complete) issue = 'changed';
         break;
