@@ -1,4 +1,5 @@
 (() => {
   'use strict';
-  // The integration only runs on Bilibili's Watch Later playback routes.
+  if (!/^\/(?:list|medialist\/play)\/watchlater\/?$/.test(location.pathname)) return;
+  import(chrome.runtime.getURL('src/controller.js')).then(({ start }) => start());
 })();

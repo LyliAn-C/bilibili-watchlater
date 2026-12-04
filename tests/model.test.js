@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ListError, normalizeVideo, readAccount, readList } from '../src/data.js';
+import { settingsFrom, filterVideos, groupUploaders, hasCustomQueue, summarize } from '../src/model.js';
+import { RandomTraversal } from '../src/queue.js';
+import { record, pagedFixture } from './fixtures.js';
+
+const pace = async () => {};
+const baseline = Array.from({ length: 722 }, (_, index) => record(index));
+
+test('T01 enumerates all 37 pages and retains native order', async () => {
+  const calls = [];
+  const get = pagedFixture(baseline, (page, pn) => {
+    calls.push(pn);
+    return page;
+  });
+  const progress = [];
+  const result = await readList({ get, pace, progress: (n, total) => progress.push([n, total]) });
+  assert.equal(result.complete, true);
+  assert.equal(result.total, 722);
+  assert.deepEqual(result.videos.map(({ bvid }) => bvid), baseline.map(({ bvid }) => bvid));
+  assert.deepEqual(calls, Array.from({ length: 37 }, (_, index) => index + 1));
+  assert.deepEqual(progress.at(-1), [722, 722]);
+});
+
+test('T01 detects duplicates, early end, mutation, and transport failure', async () => {
+  const cases = [
+    (page, pn) => pn === 2 ? { ...page, list: baseline.slice(0, 20) } : page,
+    (page, pn) => pn === 2 ? { ...page, has_more: false } : page,
+    (page, pn) => pn === 2 ? { ...page, count: 700 } : page,
+    (page, pn) => {
+      if (pn === 2) throw new ListError('network');
+      return page;
+    },
+  ];
+  for (const onPage of cases) {
+    const result = await readList({ get: pagedFixture(baseline, onPage), pace });
+    assert.equal(result.complete, false);
+    assert.ok(result.videos.length >= 20 && result.videos.length < 722);
+    assert.equal(new Set(result.videos.map(({ key }) => key)).size, result.videos.length);
+  }
+});
+
+test('T01 rejects unsupported shape and propagates logout or cancellation', async () => {
+  await assert.rejects(readList({ get: pagedFixture([], () => ({ count: 0 })), pace }), { code: 'shape' });
+  await assert.rejects(readList({ get: pagedFixture(baseline, (page, pn) => {
+    if (pn === 2) throw new ListError('login');
+    return page;
+  }), pace }), { code: 'login' });
+  const abort = new AbortController();
+  await assert.rejects(readList({ get: pagedFixture(baseline), signal: abort.signal, pace,
+    progress: () => abort.abort() }), { name: 'AbortError' });
+});
+
+test('T01 handles an empty list and counts invalid entries without making them playable', async () => {
+  assert.deepEqual(await readList({ get: pagedFixture([]), pace }), {
+    videos: [], total: 0, issue: null, complete: true,
+  });
+  const { videos, total, complete } = await readList({ get: pagedFixture([record(0),
+    { index: 1, arc_info: { state: -404, pic: 'https://example.org/redirect' } }]), pace });
+  assert.equal(complete, true);
+  assert.equal(total, 2);
+  assert.equal(videos[1].playable, false);
+  assert.equal(videos[1].coverUrl, null);
+  assert.equal(videos[1].durationSec, null);
+});
+
+test('normalization reads archive fields, sums parts, and fills only available metadata', () => {
+  const raw = record(0);
+  delete raw.arc_info.owner;
+  delete raw.arc_info.add_at;
+  raw.arc_info.pages.push({ page: 2, cid: 456, duration: 80 });
+  const model = normalizeVideo(raw, { owner: { mid: 123, name: '作者' }, add_at: 1000 }, 0);
+  assert.equal(model.durationSec, 180);
+  assert.equal(model.addedAt, 1000);
+  assert.equal(model.uploaderUid, '123');
+  assert.equal(model.cid, '200');
+  assert.equal(model.playable, true);
+  raw.arc_info.charging_pay = 1;
+  assert.equal(normalizeVideo(raw, null, 0).playable, false);
+});
+
+const videos = baseline.slice(0, 10).map((item, index) => normalizeVideo(item, null, index));
+
+test('A02 groups by UID with disambiguation and exact counts', () => {
+  assert.deepEqual(groupUploaders(videos, 'count', '同名作者').map(({ uid, count }) => [uid, count]), [
+    ['1000', 4], ['1001', 3],
+  ]);
+  assert.equal(groupUploaders(videos, 'name', '1001').length, 1);
+});
+
+test('A03 combines title, UID and duration and restores the original list', () => {
+  assert.deepEqual(filterVideos(videos, settingsFrom({ title: '同名作者' })), []);
+  assert.deepEqual(filterVideos(videos, settingsFrom({ uploaderIds: ['1000', '1001'], title: '视频 ７' }))
+    .map(({ index }) => index), [6]);
+  assert.equal(filterVideos(videos, settingsFrom({ duration: 'medium' })).length, 0);
+  assert.equal(filterVideos(videos, settingsFrom()).length, 10);
+  assert.equal(hasCustomQueue(settingsFrom()), false);
+  assert.equal(hasCustomQueue(settingsFrom({ title: '视频' })), true);
+});
+
+test('A04 keeps unknown values last, stable ties, and known-duration sums', () => {
+  const source = [
+    { ...videos[0], durationSec: null },
+    { ...videos[1], durationSec: 300 },
+    { ...videos[2], durationSec: 299 },
+    { ...videos[3], durationSec: 300 },
+  ];
+  for (const [direction, indexes] of [['asc', [2, 1, 3, 0]], ['desc', [1, 3, 2, 0]]]) {
+    assert.deepEqual(filterVideos(source, settingsFrom({ sort: 'durationSec', direction }))
+      .map(({ index }) => index), indexes);
+  }
+  assert.deepEqual(filterVideos(source, settingsFrom({ duration: 'medium' })).map(({ index }) => index), [1, 3]);
+  assert.deepEqual(summarize(source), { count: 4, missing: 1, seconds: 899 });
+});
+
+test('A07 validates uid and persisted fields', async () => {
+  assert.equal(await readAccount(null, async () => ({ isLogin: true, mid: 78 })), '78');
+  await assert.rejects(readAccount(null, async () => ({ isLogin: true, mid: 2 ** 53 })), { code: 'login' });
+  assert.deepEqual(settingsFrom({ uploaderIds: [8, '8', {}, '-1'], duration: '__proto__', enabled: false }), {
+    enabled: false, uploaderIds: ['8'], uploaderSort: 'count', title: '', duration: 'all',
+    sort: 'addedAt', direction: 'desc', mode: 'sequence',
+  });
+});
+
+test('A05 shuffle visits only matches once across document reloads and terminates', () => {
+  let data;
+  const store = {
+    getItem: () => data,
+    setItem: (_key, value) => { data = value; },
+    removeItem: () => { data = null; },
+  };
+  const ids = ['a', 'b', 'c', 'd'];
+  const visited = [ids[0]];
+  for (let index = 0; index < 3; index += 1) {
+    const queue = new RandomTraversal(store, () => 100);
+    visited.push(queue.next(ids, visited.at(-1), 'scope'));
+  }
+  assert.deepEqual([...visited].sort(), ids);
+  assert.equal(new RandomTraversal(store).next(ids, visited.at(-1), 'scope'), null);
+  assert.equal(new RandomTraversal(store).next([], 'outsider', 'scope'), null);
+  assert.equal(new RandomTraversal(store).next(['a'], 'b', 'scope'), 'a');
+  assert.ok(Object.values(JSON.parse(data)).every(Number.isInteger));
+});
+
+test('A08 measures local model processing of 722 entries', (context) => {
+  const model = baseline.map((item, index) => normalizeVideo(item, null, index));
+  const settings = settingsFrom({ uploaderIds: ['1000', '1001'], title: '测试', sort: 'durationSec' });
+  const start = performance.now();
+  let result;
+  for (let repeat = 0; repeat < 30; repeat += 1) {
+    result = summarize(filterVideos(model, settings));
+  }
+  assert.equal(result.count, 482);
+  context.diagnostic(`过滤并统计 722 条数据平均 ${((performance.now() - start) / 30).toFixed(2)} ms`);
+});

@@ -1,0 +1,212 @@
+import { groupUploaders, summarize } from './model.js';
+
+const batchSize = 40;
+const when = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
+
+function duration(seconds) {
+  if (seconds === null) return '时长未知';
+  const hours = Math.floor(seconds / 3600);
+  const minutes = String(Math.floor(seconds / 60) % 60).padStart(2, '0');
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours ? `${hours}:${minutes}:${rest}` : `${minutes}:${rest}`;
+}
+
+function totalText(videos) {
+  const { count, seconds, missing } = summarize(videos);
+  return `${count} 条 · ${duration(seconds)}${missing ? `（${missing} 条时长未知）` : ''}`;
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+export function videoUrl(video) {
+  const url = new URL('https://www.bilibili.com/list/watchlater');
+  url.searchParams.set('oid', video.aid);
+  url.searchParams.set('bvid', video.bvid);
+  return url.href;
+}
+
+function card(video, current, play) {
+  const row = element('li', 'result');
+  if (video.bvid && video.bvid === current) row.setAttribute('aria-current', 'true');
+  if (video.coverUrl) {
+    const cover = element('img', 'cover');
+    cover.src = video.coverUrl;
+    cover.alt = '';
+    cover.loading = 'lazy';
+    cover.referrerPolicy = 'no-referrer';
+    row.append(cover);
+  }
+  const info = element('div', 'result-info');
+  const title = element(video.playable ? 'a' : 'span', 'result-title', video.title);
+  if (video.playable) {
+    title.href = videoUrl(video);
+    title.addEventListener('click', (event) => {
+      if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (play(video)) event.preventDefault();
+    });
+  }
+  const meta = [video.uploaderName || 'UP 主未知', duration(video.durationSec)];
+  if (video.bvid === current) meta.push('正在播放');
+  else if (!video.playable) meta.push('请在原生列表查看');
+  info.append(title, element('div', 'meta', meta.join(' · ')));
+  const dates = [video.bvid, video.uploaderUid && `UID ${video.uploaderUid}`,
+    video.publishedAt && `发布 ${when.format(video.publishedAt * 1000)}`,
+    video.addedAt && `加入 ${when.format(video.addedAt * 1000)}`].filter(Boolean);
+  info.append(element('div', 'meta details', dates.join(' · ')));
+  row.append(info);
+  return row;
+}
+
+export class Sidebar {
+  constructor(container, actions) {
+    this.actions = actions;
+    this.container = container;
+    this.host = element('div', 'bwlo-sidebar');
+    this.root = this.host.attachShadow({ mode: 'open' });
+    const style = element('link');
+    style.rel = 'stylesheet';
+    style.href = chrome.runtime.getURL('src/sidebar.css');
+    const section = element('section');
+    section.setAttribute('aria-label', '稍后再看增强');
+    section.innerHTML = `
+      <header>
+        <strong>筛选与队列</strong>
+        <button type="button" data-action="refresh">刷新</button>
+        <button type="button" data-action="toggle">关闭增强</button>
+      </header>
+      <div class="status" role="status"></div>
+      <div class="controls" hidden>
+        <details class="uploaders">
+          <summary>全部 UP 主</summary>
+          <div class="uploader-tools">
+            <input type="search" class="uploader-query" placeholder="搜索 UP 主或 UID" aria-label="搜索 UP 主或 UID" maxlength="100">
+            <select data-key="uploaderSort" aria-label="UP 主排序">
+              <option value="count">按数量</option><option value="name">按名称</option>
+            </select>
+            <button type="button" data-action="clear-uploaders">清空</button>
+          </div>
+          <div class="uploader-list" role="group" aria-label="筛选 UP 主"></div>
+        </details>
+        <input type="search" data-key="title" placeholder="仅搜索视频标题" aria-label="搜索视频标题" maxlength="200">
+        <div class="row">
+          <select data-key="sort" aria-label="稿件排序">
+            <option value="addedAt">加入时间</option><option value="publishedAt">发布时间</option><option value="durationSec">时长</option>
+          </select>
+          <select data-key="direction" aria-label="稿件排序方向">
+            <option value="desc">降序</option><option value="asc">升序</option>
+          </select>
+          <select data-key="duration" aria-label="时长区间">
+            <option value="all">全部时长</option><option value="short">5 分钟以内</option>
+            <option value="medium">5–10 分钟</option><option value="long">10–30 分钟</option><option value="extra">30 分钟及以上</option>
+          </select>
+        </div>
+        <div class="row">
+          <select data-key="mode" aria-label="增强播放模式">
+            <option value="sequence">顺序播放</option><option value="random">随机播放</option>
+          </select>
+          <button type="button" data-action="reset">重置条件</button>
+          <button type="button" data-action="native">查看原生列表</button>
+        </div>
+        <div class="totals" aria-live="polite"></div>
+        <div class="empty" hidden>没有匹配的视频。<button type="button" data-action="reset">清除条件</button></div>
+        <ol class="results" aria-label="筛选结果" tabindex="0"></ol>
+        <button type="button" class="more" hidden>显示更多结果</button>
+      </div>`;
+    this.root.append(style, section);
+    this.$ = (selector) => this.root.querySelector(selector);
+    this.limit = batchSize;
+    this.$('.more').addEventListener('click', () => {
+      const start = this.limit;
+      this.limit += batchSize;
+      this.renderRows(start);
+    });
+    this.$('.uploader-query').addEventListener('input', () => this.renderUploaders());
+    this.root.querySelectorAll('[data-key]').forEach((field) => {
+      field.addEventListener(field.tagName === 'INPUT' ? 'input' : 'change', () => {
+        actions.update(field.dataset.key, field.value);
+      });
+    });
+    this.$('.uploader-list').addEventListener('change', ({ target }) => {
+      if (target instanceof HTMLInputElement) actions.uploader(target.value, target.checked);
+    });
+    this.root.querySelectorAll('[data-action]').forEach((button) => {
+      button.addEventListener('click', () => actions[button.dataset.action]());
+    });
+    container.querySelector(':scope > .action-list-header').after(this.host);
+  }
+
+  renderUploaders() {
+    const { videos, settings } = this.view;
+    const groups = groupUploaders(videos, settings.uploaderSort, this.$('.uploader-query').value);
+    const selected = new Set(settings.uploaderIds);
+    const focus = this.root.activeElement?.value;
+    const list = this.$('.uploader-list');
+    const scroll = list.scrollTop;
+    const fragment = document.createDocumentFragment();
+    let restoreFocus;
+    for (const { uid, name, count } of groups) {
+      const label = element('label', 'uploader');
+      const box = element('input');
+      box.type = 'checkbox';
+      box.value = uid;
+      box.checked = selected.has(uid);
+      if (focus === uid) restoreFocus = box;
+      const display = element('span', '', name || 'UP 主未知');
+      label.append(box, display, element('small', '', `${count} 条 · UID ${uid}`));
+      fragment.append(label);
+    }
+    if (!groups.length) fragment.append(element('div', 'meta', '未找到有 UID 的 UP 主'));
+    list.replaceChildren(fragment);
+    list.scrollTop = scroll;
+    restoreFocus?.focus({ preventScroll: true });
+    this.$('summary').textContent = selected.size ? `已选 ${selected.size} 位 UP 主` : '全部 UP 主';
+  }
+
+  renderRows(start = 0) {
+    const results = this.$('.results');
+    const { filtered, current } = this.view;
+    const fragment = document.createDocumentFragment();
+    for (const video of filtered.slice(start, this.limit)) fragment.append(card(video, current, this.actions.play));
+    if (start) results.append(fragment);
+    else results.replaceChildren(fragment);
+    this.$('.more').hidden = this.limit >= filtered.length;
+  }
+
+  update(view) {
+    const previous = this.view;
+    this.view = view;
+    const { settings, snapshot, status, nativeVisible } = view;
+    this.$('.status').textContent = status;
+    this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';
+    this.$('[data-action="refresh"]').disabled = !settings.enabled || view.loading;
+    this.$('.controls').hidden = !settings.enabled || !snapshot;
+    this.host.classList.toggle('bwlo-hide-native', Boolean(snapshot?.complete && settings.enabled &&
+      !nativeVisible && !view.loading));
+    if (!settings.enabled || !snapshot) return;
+    this.root.querySelectorAll('[data-key]').forEach((field) => {
+      const value = settings[field.dataset.key];
+      if (field.value !== value) field.value = value;
+    });
+    this.$('[data-action="native"]').textContent = nativeVisible ? '收起原生列表' : '原生列表与删除';
+    if (previous?.videos !== view.videos || previous.settings.uploaderIds !== settings.uploaderIds ||
+        previous.settings.uploaderSort !== settings.uploaderSort) this.renderUploaders();
+    this.$('.totals').textContent = `${snapshot.complete ? '全量' : '已加载'} ${totalText(view.videos)}｜结果 ${totalText(view.filtered)}`;
+    this.$('.empty').hidden = view.filtered.length !== 0;
+    if (previous?.filtered !== view.filtered) {
+      this.limit = batchSize;
+      this.$('.results').scrollTop = 0;
+      this.renderRows();
+    } else if (previous?.current !== view.current) {
+      this.renderRows();
+    }
+  }
+
+  destroy() {
+    this.host.remove();
+  }
+}

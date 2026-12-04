@@ -1,0 +1,6 @@
+.bwlo-sidebar.bwlo-hide-native ~ #playlist-video-action-list-body {
+  display: none !important;
+}
+.action-list-header-folded + .bwlo-sidebar {
+  display: none;
+}

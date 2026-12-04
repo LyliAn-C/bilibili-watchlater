@@ -4,7 +4,7 @@
   "description": "在 Bilibili 稍后再看播放页按 UP 主筛选、排序并管理观看队列。",
   "version": "1.0.0",
   "version_name": "1.0.0-rc.1",
-  "minimum_chrome_version": "111",
+  "minimum_chrome_version": "116",
   "permissions": ["storage"],
   "content_scripts": [
     {
@@ -13,7 +13,23 @@
         "https://www.bilibili.com/medialist/play/watchlater*"
       ],
       "js": ["src/content.js"],
-      "run_at": "document_start"
+      "css": ["src/native.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.bilibili.com/list/watchlater*",
+        "https://www.bilibili.com/medialist/play/watchlater*"
+      ],
+      "js": ["src/page-bridge.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["src/controller.js", "src/data.js", "src/model.js", "src/queue.js", "src/sidebar.js", "src/sidebar.css"],
+      "matches": ["https://www.bilibili.com/*"]
     }
   ]
 }

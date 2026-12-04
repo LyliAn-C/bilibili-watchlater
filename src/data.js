@@ -1,0 +1,184 @@
+import { isBvid, isId } from './model.js';
+
+const apiOrigin = 'https://api.bilibili.com';
+const listPath = '/x/v2/medialist/toview/web';
+const metadataPath = '/x/v2/history/toview/web?jsonp=jsonp';
+const pageSize = 20;
+const maxPages = 100;
+
+export class ListError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+
+async function request(path, signal) {
+  const timeout = AbortSignal.timeout(10_000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    const response = await fetch(apiOrigin + path, {
+      credentials: 'include',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: requestSignal,
+    });
+    if (!response.ok) throw new ListError('network');
+    const payload = await response.json();
+    if (payload?.code === -101) throw new ListError('login');
+    if (payload?.code !== 0 || !payload.data) throw new ListError('response');
+    return payload.data;
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    if (error instanceof ListError) throw error;
+    throw new ListError('network');
+  }
+}
+
+export async function readAccount(signal, get = request) {
+  const data = await get('/x/web-interface/nav', signal);
+  if (data.isLogin !== true || !isId(data.mid)) throw new ListError('login');
+  return String(data.mid);
+}
+
+function positiveNumber(value) {
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function timestamp(value) {
+  return positiveNumber(value) && value <= 253402300799 ? value : null;
+}
+
+const text = (value) => typeof value === 'string' ? value.trim() : '';
+
+function safeCover(value) {
+  try {
+    const url = new URL(value, 'https://www.bilibili.com');
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password &&
+        /^(?:[a-z0-9-]+\.)+hdslb\.com$/.test(url.hostname)) {
+      url.protocol = 'https:';
+      return url.href;
+    }
+  } catch {
+    // An unavailable cover has no effect on the result or playback queue.
+  }
+  return null;
+}
+
+export function normalizeVideo(raw, metadata, index) {
+  const arc = raw.arc_info ?? {};
+  const bvid = isBvid(raw.bvid) ? raw.bvid : null;
+  const aid = isId(arc.aid) ? String(arc.aid) : null;
+  const parts = Array.isArray(arc.pages) ? arc.pages : [];
+  const partDuration = parts.length > 0 && parts.every((part) => positiveNumber(part?.duration))
+    ? parts.reduce((sum, part) => sum + part.duration, 0)
+    : null;
+  const episode = raw.bangumi_info;
+  const pgc = raw.is_pgc === true || raw.is_pgc === 1;
+  const seasonId = isId(episode?.season?.season_id) ? String(episode.season.season_id) : null;
+  const episodeId = isId(episode?.ep_id) ? String(episode.ep_id) : null;
+  const cid = isId(parts[0]?.cid) ? String(parts[0].cid) : isId(arc.cid) ? String(arc.cid) : null;
+  const uploaderUid = isId(arc.owner?.mid) ? arc.owner.mid : metadata?.owner?.mid;
+  return {
+    key: pgc && episodeId ? `ep:${episodeId}` : bvid || (aid ? `av:${aid}` : `invalid:${index}`),
+    bvid,
+    aid,
+    cid,
+    type: pgc ? 24 : 2,
+    seasonId,
+    episodeId,
+    index,
+    title: text(arc.translated_title) || text(arc.title) || text(metadata?.title) || '标题未知',
+    uploaderUid: isId(uploaderUid) ? String(uploaderUid) : null,
+    uploaderName: text(arc.owner?.name) || text(metadata?.owner?.name),
+    durationSec: positiveNumber(arc.duration) ?? partDuration ?? positiveNumber(metadata?.duration),
+    publishedAt: timestamp(arc.pubdate) ?? timestamp(metadata?.pubdate),
+    addedAt: timestamp(arc.add_at) ?? timestamp(metadata?.add_at),
+    coverUrl: safeCover(episode?.cover || arc.pic || metadata?.pic),
+    playable: Boolean(bvid && aid && cid && Number.isInteger(arc.state) && arc.state >= 0 && !arc.charging_pay &&
+      (!pgc || (seasonId && episodeId))),
+  };
+}
+
+function pagePath(pn) {
+  const params = new URLSearchParams({
+    mobi_app: 'web',
+    ps: String(pageSize),
+    desc: 'true',
+    otype: '2',
+    with_current: 'false',
+    direction: 'false',
+    preview: '0',
+    use_pn: 'true',
+    pn: String(pn),
+  });
+  return `${listPath}?${params}`;
+}
+
+function validatePage(page) {
+  if (!Number.isSafeInteger(page?.count) || page.count < 0 ||
+      ![true, false, 1, 0].includes(page.has_more) || !Array.isArray(page.list) ||
+      page.list.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
+    throw new ListError('shape');
+  }
+}
+
+export async function readList({ signal, progress = () => {}, get = request,
+  pace = () => new Promise((resolve) => setTimeout(resolve, 120)) } = {}) {
+  const metadataResponse = get(metadataPath, signal).catch(() => null);
+  const first = await get(pagePath(1), signal);
+  validatePage(first);
+  const total = first.count;
+  const supplemental = await metadataResponse;
+  const metadata = new Map();
+  if (Array.isArray(supplemental?.list)) {
+    for (const item of supplemental.list) {
+      if (isBvid(item?.bvid)) metadata.set(item.bvid, item);
+    }
+  }
+
+  const videos = [];
+  const identities = new Set();
+  const nativeIndexes = new Set();
+  let complete = false;
+  let issue = null;
+  for (let pn = 1; pn <= maxPages; pn += 1) {
+    signal?.throwIfAborted();
+    try {
+      if (pn > 1) await pace();
+      signal?.throwIfAborted();
+      const page = pn === 1 ? first : await get(pagePath(pn), signal);
+      validatePage(page);
+      if (page.count !== total || (page.has_more && page.list.length === 0)) {
+        throw new ListError('changed');
+      }
+      for (const item of page.list) {
+        const video = normalizeVideo(item, metadata.get(item.bvid), videos.length);
+        const nativeIndex = Number.isSafeInteger(item.index) && item.index >= 0 ? item.index : null;
+        if (identities.has(video.key) || (nativeIndex !== null && nativeIndexes.has(nativeIndex))) {
+          issue = 'changed';
+          continue;
+        }
+        identities.add(video.key);
+        if (nativeIndex !== null) nativeIndexes.add(nativeIndex);
+        videos.push(video);
+      }
+      progress(Math.min(videos.length, total), total);
+      if (issue || videos.length > total || (page.has_more && videos.length >= total)) {
+        issue = 'changed';
+        break;
+      }
+      if (!page.has_more) {
+        complete = videos.length === total;
+        if (!complete) issue = 'changed';
+        break;
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error.code === 'login') throw error;
+      issue = error.code ?? 'response';
+      break;
+    }
+  }
+  return { videos, total, complete, issue: complete ? null : issue ?? 'limit' };
+}

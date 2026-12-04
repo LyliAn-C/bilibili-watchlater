@@ -1,0 +1,11 @@
+{
+  "name": "bilibili-watchlater-organizer",
+  "private": true,
+  "version": "1.0.0-rc.1",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/model.test.js",
+    "test:chrome": "node scripts/test-chrome.js",
+    "build": "pwsh -NoProfile -File scripts/build.ps1"
+  }
+}
