@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-rc.2 — 2026-12-04
+
+- Added whole-card playback, optional uploader profile links, and optional BV clipboard actions.
+- Added single-item removal with confirmation through the site's native action. Confirmed deletions update the organizer immediately.
+- Made unchanged first-page checks silent and capped full-list pagination at three concurrent requests.
+- Replaced the extension's account navigation request with the page's existing login flag and UID.
+
 ## 1.0.0-rc.1 — 2026-12-04
 
 - Implemented the Watch Later playback sidebar with uploader UID selection, separate title and uploader search, combined duration filtering, sorting and result totals.

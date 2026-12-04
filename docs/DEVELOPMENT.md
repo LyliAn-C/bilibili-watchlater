@@ -17,9 +17,17 @@
 
 公开播放页脚本中的原生 Watch Later 适配使用 `GET /x/v2/medialist/toview/web`。页模式使用 `use_pn=true`、`pn` 和 `ps=20`，返回 `data.count`、`data.has_more`、`data.list`。可见原生字段包括 `bvid`、`arc_info`、`bangumi_info`、`arc_info.pages` 和分 P 时长。匿名请求实测返回 `-101`，且允许 `https://www.bilibili.com` 使用包含浏览器会话的 CORS 请求。该观察来自 2026-12-04 的响应。 [B 站播放页脚本](https://s1.hdslb.com/bfs/static/jinkela/playlist/playlist.3964f9530ace6a294ff0ebc2a9344bd416b55996.js)
 
-从第 1 页到终页逐页读取。以 BV、番剧分集或 AV 身份去重，有原生索引时也验证其不重复。终页信号、稳定总数、唯一条目数须一致。请求错误、变更和超过 100 页时保留不完整状态。对 `/x/v2/history/toview/web` 的一次补充读取仅按 BV 合并可用元数据，分页清单决定成员。发布时间、加入时间、UID 和稿件时长缺失时保留空值。正时长可从全部已知分 P 时长求和。成功装载前后分别确认 `/x/web-interface/nav` 的登录 UID。 [公开的 Watch Later 读取实现](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/bilibili.py#L1567)
+从第 1 页到终页读取，之后每批最多并发 3 页、批间隔 120 ms，始终按页序处理响应。以 BV、番剧分集或 AV 身份去重，有原生索引时也验证其不重复。终页信号、稳定总数、唯一条目数须一致。请求错误、变更和超过 100 页时保留不完整状态。原生网页脚本使用 20 条一页。匿名用 20、50、100 测得均返回 `-101`，登录后的页大小上限未知。
 
-同页原生变更时立即暂停增强交接，防抖后刷新。窗口回到前台以及前台定时检查先核对 UID 和首屏特征。首屏变化、手动刷新或快照满 10 分钟时重新全量读取。纯 DOM 无法证明加载到了未渲染分页。
+对 `/x/v2/history/toview/web` 的一次补充读取仅按 BV 合并可用元数据，分页清单决定成员。发布时间、加入时间、UID 和稿件时长缺失时保留空值。正时长可从全部已知分 P 时长求和。账号识别只读 B 站页面已经加载的 `userInfo.isLogin` 与 `userInfo.mid`，装载前后校验账号一致。 [公开的 Watch Later 读取实现](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/bilibili.py#L1567)
+
+同页明确收到单条删除成功时，先按 BV 或 AV 唯一匹配，从内存列表、统计和队列中移除。原生列表更新不明、添加、返回前台及定时检查由首屏探测确认。首屏无变化时保留当前状态，静默完成。发现变化、手动刷新或快照满 10 分钟时重新全量读取。纯 DOM 无法证明加载到了未渲染分页。
+
+## 单条移除
+
+增强卡片的可信鼠标或键盘点击触发浏览器确认，列出标题、BV 号、影响数量和可恢复性。确认后调用站点自有 `ActionListItem.itemDelete`。原生请求栈处理登录状态、请求保护和错误提示。扩展的数据模块仍是只读 GET，页面桥接没有可由自定义 DOM 事件调用的删除入口。原生随机播单、原生筛选或缺少可验证身份时，禁用卡片删除。
+
+成功后，原生窗口内复用 `handleAfterDelete`，窗口外利用确认前的原生位置更新当前窗口的位置和总数。增强侧栏通过原生成功通知即时收敛。失败或取消时保留卡片。合成和真实测试的边界见 [测试记录](TESTING.md)。
 
 ## T07 播放交接
 
