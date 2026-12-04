@@ -234,7 +234,7 @@ export function start() {
       if (matches.length === 1) {
         const removed = matches[0];
         const allSettings = { ...settings, uploaderIds: [], title: '', duration: 'all' };
-        const replacement = fromCard
+        const replacement = fromCard && data.wasCurrent === true
           ? nextAfterRemoval(filtered, filterVideos(snapshot.videos, allSettings), removed.key) : null;
         task?.abort();
         const videos = snapshot.videos.filter((video) => video !== removed).map((video) =>

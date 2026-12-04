@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.5 — 2026-12-04
+
+- Keep current playback and its position when a different Watch Later item is removed. Advance, wrap, or fall back to the full list only when removing the currently playing video.
+
 ## 1.0.0-rc.4 — 2026-12-04
 
 - Allow confirmed single-item removal for identified cards while full-list pagination is unresolved. Verify an empty follow-up page when the declared total is reached but the last-page flag still says more.

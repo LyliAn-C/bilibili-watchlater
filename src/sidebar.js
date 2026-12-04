@@ -251,7 +251,7 @@ export class Sidebar {
     if (video.nativeIndex !== null) button.dataset.index = String(video.nativeIndex);
     else delete button.dataset.index;
     this.$('.remove-summary').textContent = `${video.title}（${video.bvid}）`;
-    this.$('.remove-effect').textContent = '删除成功后会播放列表中的下一条。重新添加时，原加入时间和位置可能改变。';
+    this.$('.remove-effect').textContent = '只有删除正在播放的视频才会切换。重新添加时，原加入时间和位置可能改变。';
     dialog.showModal();
   }
 

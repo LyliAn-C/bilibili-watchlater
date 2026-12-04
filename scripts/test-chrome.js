@@ -166,6 +166,7 @@ function html(url) {
         },
         switchVideo(item) {
           if (item.bvid) {
+            window.switchCount = (window.switchCount ?? 0) + 1;
             this.bvid = item.bvid;
             history.replaceState(null, '', '?bvid=' + item.bvid);
           }
@@ -410,17 +411,22 @@ try {
     site.$broadcastWatchlater({ action: "delete", video: { aid: ${removed.arc_info.aid} } });`);
   await until(`${totals}.includes("全量 23 条")`);
   assert.equal(mediaRequests, mediaBeforeDelete + 1);
+  await trustedClick(cardSelector(id(21)), true);
+  await until(`site.bvid === "${id(21)}"`);
+  const beforeNonCurrentDelete = await evaluate('({ bvid: site.bvid, switches: window.switchCount })');
   await confirmDelete(`button[data-bwlo-delete="${id(19)}"]`);
   await until(`${totals}.includes("全量 22 条")`);
-  await until(`site.bvid === "${id(20)}"`);
+  assert.deepEqual(await evaluate('({ bvid: site.bvid, switches: window.switchCount })'), beforeNonCurrentDelete);
   assert.equal(await evaluate('site.listTotal'), 22);
   assert.equal(await evaluate(`site.resourceList.some(({ bvid }) => bvid === "${id(19)}")`), false);
   await setTitle('视频 21');
+  await trustedClick(cardSelector(id(20)), true);
+  await until(`site.bvid === "${id(20)}"`);
   await confirmDelete(`button[data-bwlo-delete="${id(20)}"]`);
   await until(`${totals}.includes("全量 21 条") && site.bvid === "${id(0)}"`);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');
   await setTitle('视频 2');
-  console.log('PASS confirmed deletion, native sync, filtered next, and fallback to all');
+  console.log('PASS non-current delete preserves playback, current delete wraps or falls back to all');
   await click('toggle');
   await until(`${panel}.querySelector(".controls").hidden`);
   assert.equal(await evaluate('site.getPrevAndNextVideo === original'), true);
@@ -452,6 +458,8 @@ try {
   assert.equal(await evaluate(`${panel}.querySelector('${partialTarget}').getAttribute('aria-disabled')`), 'false');
   const beforePartialDelete = deleteRequests;
   duplicateTail = false;
+  await trustedClick(cardSelector(id(1)), true);
+  await until(`site.bvid === "${id(1)}"`);
   await confirmDelete(partialTarget);
   await until(`${totals}.includes("已加载 20 条") && site.bvid === "${id(21)}"`);
   assert.equal(deleteRequests, beforePartialDelete + 1);

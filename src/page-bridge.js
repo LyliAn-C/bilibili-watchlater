@@ -269,7 +269,7 @@
       const { observed } = deleting;
       deleting = null;
       if (sameAccount()) {
-        if (confirmed) send('card-deleted', { action: 'delete', bvid, aid, nativeSynced });
+        if (confirmed) send('card-deleted', { action: 'delete', bvid, aid, nativeSynced, wasCurrent: vm.bvid === bvid });
         else if (observed) send('changed', { action: 'delete', bvid, aid });
       }
       row?.$off?.('delete', success);
