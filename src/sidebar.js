@@ -39,6 +39,7 @@ function card(video, current, play) {
     cover.alt = '';
     cover.loading = 'lazy';
     cover.referrerPolicy = 'no-referrer';
+    cover.addEventListener('error', () => cover.remove(), { once: true });
     row.append(cover);
   }
   const info = element('div', 'result-info');
@@ -51,7 +52,7 @@ function card(video, current, play) {
     });
   }
   const meta = [video.uploaderName || 'UP 主未知', duration(video.durationSec)];
-  if (video.bvid === current) meta.push('正在播放');
+  if (video.bvid && video.bvid === current) meta.push('正在播放');
   else if (!video.playable) meta.push('请在原生列表查看');
   info.append(title, element('div', 'meta', meta.join(' · ')));
   const dates = [video.bvid, video.uploaderUid && `UID ${video.uploaderUid}`,
@@ -101,8 +102,8 @@ export class Sidebar {
             <option value="desc">降序</option><option value="asc">升序</option>
           </select>
           <select data-key="duration" aria-label="时长区间">
-            <option value="all">全部时长</option><option value="short">5 分钟以内</option>
-            <option value="medium">5–10 分钟</option><option value="long">10–30 分钟</option><option value="extra">30 分钟及以上</option>
+            <option value="all">全部时长</option><option value="short">少于 10 分钟</option>
+            <option value="medium">10–30 分钟</option><option value="long">30–60 分钟</option><option value="extra">60 分钟及以上</option>
           </select>
         </div>
         <div class="row">
@@ -180,7 +181,7 @@ export class Sidebar {
   update(view) {
     const previous = this.view;
     this.view = view;
-    const { settings, snapshot, status, nativeVisible } = view;
+    const { settings, snapshot, status, nativeVisible, countsAgree } = view;
     this.$('.status').textContent = status;
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';
     this.$('[data-action="refresh"]').disabled = !settings.enabled || view.loading;
@@ -195,7 +196,12 @@ export class Sidebar {
     this.$('[data-action="native"]').textContent = nativeVisible ? '收起原生列表' : '原生列表与删除';
     if (previous?.videos !== view.videos || previous.settings.uploaderIds !== settings.uploaderIds ||
         previous.settings.uploaderSort !== settings.uploaderSort) this.renderUploaders();
-    this.$('.totals').textContent = `${snapshot.complete ? '全量' : '已加载'} ${totalText(view.videos)}｜结果 ${totalText(view.filtered)}`;
+    if (previous?.snapshot !== snapshot || previous.filtered !== view.filtered || previous.countsAgree !== countsAgree) {
+      const unknownUploader = view.videos.filter((video) => !video.uploaderUid).length;
+      const uploaderNote = unknownUploader ? ` · ${unknownUploader} 条无 UP 主 UID` : '';
+      const scope = snapshot.complete && countsAgree ? '全量' : '已加载';
+      this.$('.totals').textContent = `${scope} ${totalText(view.videos)}｜结果 ${totalText(view.filtered)}${uploaderNote}`;
+    }
     this.$('.empty').hidden = view.filtered.length !== 0;
     if (previous?.filtered !== view.filtered) {
       this.limit = batchSize;

@@ -11,10 +11,10 @@ export const defaults = Object.freeze({
 
 export const durationRanges = Object.freeze({
   all: [0, Infinity],
-  short: [0, 300],
-  medium: [300, 600],
-  long: [600, 1800],
-  extra: [1800, Infinity],
+  short: [0, 600],
+  medium: [600, 1800],
+  long: [1800, 3600],
+  extra: [3600, Infinity],
 });
 
 export const isBvid = (value) => typeof value === 'string' && /^BV[0-9A-Za-z]{10}$/.test(value);

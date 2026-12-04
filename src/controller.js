@@ -1,4 +1,4 @@
-import { ListError, readAccount, readList } from './data.js';
+import { ListError, listHead, readAccount, readFirstPage, readList } from './data.js';
 import { defaults, filterVideos, hasCustomQueue, isBvid, settingsFrom } from './model.js';
 import { RandomTraversal } from './queue.js';
 import { Sidebar } from './sidebar.js';
@@ -35,7 +35,13 @@ function receive(name, callback) {
 const settingsKey = (uid) => `settings:v1:${uid}`;
 
 export function start() {
-  const random = new RandomTraversal(sessionStorage);
+  let tabStorage;
+  try {
+    tabStorage = window.sessionStorage;
+  } catch {
+    // Browser policies may disable page storage.
+  }
+  const random = new RandomTraversal(tabStorage);
   let sidebar;
   let native = {};
   let snapshot = null;
@@ -50,6 +56,8 @@ export function start() {
   let filtered = empty;
   let playable = empty;
   let checkedAt = 0;
+  let loadedAt = 0;
+  let head = null;
   let mountTimer;
   let syncTimer;
   let selected = false;
@@ -62,15 +70,16 @@ export function start() {
 
   function queueStatus() {
     if (!sameRoute() || !sidebar || !snapshot?.complete || loading || error || !settings.enabled) return 'inactive';
+    if (!native.filtered && Number.isSafeInteger(native.total) && native.total !== snapshot.total) return 'mismatch';
     if (!hasCustomQueue(settings)) return 'native';
     if (!native.ready || !isBvid(native.current)) return 'unsupported';
     if (native.filtered) return 'filtered';
-    if (native.total !== null && native.total !== snapshot.total) return 'mismatch';
     return 'active';
   }
 
   function draw() {
     const queue = queueStatus();
+    send('arm', { active: queue === 'active' || (settings.enabled && loading && holdQueue) });
     let status = '';
     if (settings.enabled) {
       status = progress || errors[error] || note || ({
@@ -88,6 +97,7 @@ export function start() {
       status,
       loading,
       nativeVisible: nativeVisible || queue !== 'active',
+      countsAgree: native.filtered || !Number.isSafeInteger(native.total) || native.total === snapshot?.total,
       videos: snapshot?.videos ?? empty,
       filtered,
       current: native.current ?? new URL(location.href).searchParams.get('bvid'),
@@ -100,7 +110,7 @@ export function start() {
     draw();
   }
 
-  async function refresh({ force = false } = {}) {
+  async function refresh({ force = false, probe = false } = {}) {
     if (!sidebar || !sameRoute() || (task && !force)) return;
     task?.abort();
     const controller = new AbortController();
@@ -117,19 +127,25 @@ export function start() {
       const uid = await readAccount(signal);
       signal.throwIfAborted();
       if (account !== uid) {
-        account = uid;
+        account = null;
         snapshot = null;
+        settings = settingsFrom();
+        compute();
         const key = settingsKey(uid);
         const stored = await chrome.storage.local.get(key);
         signal.throwIfAborted();
+        account = uid;
         settings = settingsFrom(stored[key]);
-        compute();
       }
       if (!settings.enabled) return;
       progress = '正在读取稍后再看列表…';
       draw();
+      const firstPage = await readFirstPage(signal);
+      const nextHead = listHead(firstPage);
+      if (probe && snapshot?.complete && head === nextHead && Date.now() - loadedAt < 600_000) return;
       const data = await readList({
         signal,
+        firstPage,
         progress: (loaded, total) => {
           progress = `已核对 ${loaded} / ${total} 条…`;
           draw();
@@ -138,6 +154,8 @@ export function start() {
       if (await readAccount(signal) !== uid) throw new ListError('account');
       signal.throwIfAborted();
       snapshot = data;
+      head = nextHead;
+      loadedAt = Date.now();
       error = data.issue;
       compute();
     } catch (failure) {
@@ -287,6 +305,7 @@ export function start() {
     }
   });
   receive('changed', changed);
+  document.addEventListener('bili-card-watch-later-change', changed);
   receive('selected', () => { selected = true; });
   receive('handoff', fromPlayer);
 
@@ -303,10 +322,10 @@ export function start() {
     if (persisted && settings.enabled) refresh({ force: true });
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && (settings.enabled || account === null) && Date.now() - checkedAt > 15_000) refresh();
+    if (!document.hidden && Date.now() - checkedAt > 15_000) refresh({ probe: true });
   });
   setInterval(() => {
-    if (settings.enabled && !document.hidden && Date.now() - checkedAt > 90_000) refresh();
+    if (settings.enabled && !document.hidden && Date.now() - checkedAt > 90_000) refresh({ probe: true });
   }, 15_000);
   mount();
 }

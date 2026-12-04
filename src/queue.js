@@ -7,6 +7,19 @@ function hash(text, seed) {
   return result >>> 0;
 }
 
+function shuffle(ids, seed) {
+  const order = [...ids];
+  let state = seed || 1;
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    const index = Math.floor((state >>> 0) / 2 ** 32 * (i + 1));
+    [order[index], order[i]] = [order[i], order[index]];
+  }
+  return order;
+}
+
 export class RandomTraversal {
   #store;
   #state;
@@ -40,7 +53,7 @@ export class RandomTraversal {
     const old = this.#state;
     const seed = Number.isSafeInteger(old?.seed) ? old.seed : this.seed();
     const fingerprint = hash(`${scope}:${ids.join(',')}`, seed);
-    const order = [...ids].sort((a, b) => hash(a, seed) - hash(b, seed) || a.localeCompare(b));
+    const order = shuffle(ids, seed);
     const index = order.indexOf(current);
     const continuing = old?.fingerprint === fingerprint && Number.isInteger(old.next) &&
       old.next === index && index >= 0 && Number.isInteger(old.remaining) &&

@@ -102,16 +102,16 @@ test('A03 combines title, UID and duration and restores the original list', () =
 test('A04 keeps unknown values last, stable ties, and known-duration sums', () => {
   const source = [
     { ...videos[0], durationSec: null },
-    { ...videos[1], durationSec: 300 },
-    { ...videos[2], durationSec: 299 },
-    { ...videos[3], durationSec: 300 },
+    { ...videos[1], durationSec: 600 },
+    { ...videos[2], durationSec: 599 },
+    { ...videos[3], durationSec: 600 },
   ];
   for (const [direction, indexes] of [['asc', [2, 1, 3, 0]], ['desc', [1, 3, 2, 0]]]) {
     assert.deepEqual(filterVideos(source, settingsFrom({ sort: 'durationSec', direction }))
       .map(({ index }) => index), indexes);
   }
   assert.deepEqual(filterVideos(source, settingsFrom({ duration: 'medium' })).map(({ index }) => index), [1, 3]);
-  assert.deepEqual(summarize(source), { count: 4, missing: 1, seconds: 899 });
+  assert.deepEqual(summarize(source), { count: 4, missing: 1, seconds: 1799 });
 });
 
 test('A07 validates uid and persisted fields', async () => {

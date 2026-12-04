@@ -41,6 +41,18 @@ export async function readAccount(signal, get = request) {
   return String(data.mid);
 }
 
+export async function readFirstPage(signal, get = request) {
+  const page = await get(pagePath(1), signal);
+  validatePage(page);
+  return page;
+}
+
+export function listHead(page) {
+  return JSON.stringify([page.count, page.has_more, page.list.map((item) => [
+    item.index, item.bvid, item.arc_info?.aid, item.bangumi_info?.ep_id, item.arc_info?.state,
+  ])]);
+}
+
 function positiveNumber(value) {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
@@ -123,10 +135,10 @@ function validatePage(page) {
   }
 }
 
-export async function readList({ signal, progress = () => {}, get = request,
+export async function readList({ signal, firstPage, progress = () => {}, get = request,
   pace = () => new Promise((resolve) => setTimeout(resolve, 120)) } = {}) {
   const metadataResponse = get(metadataPath, signal).catch(() => null);
-  const first = await get(pagePath(1), signal);
+  const first = firstPage ?? await get(pagePath(1), signal);
   validatePage(first);
   const total = first.count;
   const supplemental = await metadataResponse;

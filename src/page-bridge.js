@@ -11,6 +11,7 @@
   let stopBroadcast = null;
   let pending = false;
   let requestNumber = 0;
+  let armed = false;
 
   function supportedRoute() {
     return /^\/(?:list|medialist\/play)\/watchlater\/?$/.test(location.pathname);
@@ -139,17 +140,26 @@
     const next = findNative();
     if (next !== native) {
       restore?.();
+      restore = null;
       stopWatching?.();
       stopBroadcast?.();
       native = next;
-      restore = next ? patch(next) : null;
       stopWatching = next?.$watch(() => JSON.stringify(state(next)), () => send('state', state(next)));
       stopBroadcast = next ? watchBroadcast(next) : null;
       reply = true;
     }
+    if (native && armed && !restore) restore = patch(native);
+    if (!armed && restore) {
+      restore();
+      restore = null;
+    }
     if (reply) send('state', state(native));
   }
 
+  document.addEventListener(prefix + 'arm', (event) => {
+    armed = parse(event)?.active === true;
+    if (supportedRoute()) synchronize();
+  });
   document.addEventListener(prefix + 'probe', () => synchronize(true));
   document.addEventListener(prefix + 'select', (event) => {
     const data = parse(event);
