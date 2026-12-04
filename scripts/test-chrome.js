@@ -64,6 +64,7 @@ let items = Array.from({ length: 25 }, (_, index) => {
   return item;
 });
 let mediaRequests = 0;
+let nativeWindowRequests = 0;
 let deleteRequests = 0;
 let refuseDelete = false;
 const anchor = '/list/watchlater';
@@ -85,24 +86,66 @@ function html(url) {
       const root = document.querySelector('main');
       const records = ${JSON.stringify(items)};
       const watched = new Set();
+      const nativeItem = ({ index, bvid, arc_info: arc }) =>
+        ({ index, bvid, aid: arc.aid, cid: arc.cid, pages: arc.pages, type: 2 });
+      const storeState = {
+        watchlaterCfg: {}, cursor: { bvid: '', oid: 0, otype: 2 }, direction: false,
+        listResetting: false, resourceListLoadTs: 0, listError: { code: 200 },
+        listTotal: records.length, resourceList: records.map(nativeItem),
+      };
+      class NativeRow {
+        constructor({ parent, propsData }, mounted = false) {
+          this.parent = parent;
+          this.info = propsData.info;
+          this.mounted = mounted;
+          this.$options = { name: 'ActionListItem' };
+          this.handlers = new Set();
+        }
+        $on(_name, handler) { this.handlers.add(handler); }
+        $off(_name, handler) { this.handlers.delete(handler); }
+        $destroy() { window.detachedDestroyed = true; }
+        async itemDelete(item) {
+          if (!(this instanceof NativeRow)) throw new Error('Component instance required');
+          const response = await fetch('https://www.bilibili.com/x/v2/history/toview/del', {
+            method: 'POST', body: new URLSearchParams({ bvids: item.bvid })
+          });
+          if ((await response.json()).code !== 0) return;
+          if (this.mounted) this.parent.handleAfterDelete(item);
+          this.handlers.forEach((handler) => handler());
+          this.parent.$broadcastWatchlater({ action: 'delete', video: { aid: item.aid } });
+        }
+      }
       const fake = {
         $el: root,
-        $options: { name: 'ActionList', components: { ActionListItem: { methods: {
-          async itemDelete(item) {
-            const response = await fetch('https://www.bilibili.com/x/v2/history/toview/del', {
-              method: 'POST', body: new URLSearchParams({ bvids: item.bvid })
-            });
-            if ((await response.json()).code !== 0) return;
-            this.$emit('delete', item);
-            this.$broadcastWatchlater({ action: 'delete', video: { aid: item.aid } });
-          }
-        } } } }, $store: { state: { watchlaterCfg: {} } },
+        $options: { name: 'ActionList', components: { ActionListItem: NativeRow } },
+        $store: { state: storeState, commit(name, value) {
+          const key = name[3].toLowerCase() + name.slice(4);
+          storeState[key] = value;
+          watched.forEach((listener) => listener());
+        } },
         playlist: { type: 2 }, initFetched: true, bvid: ${JSON.stringify(initial.bvid)}, p: 1,
-        listTotal: records.length, userInfo: { isLogin: true, mid: ${uid} }, isRandomPlay: false,
-        resourceList: records.map(({ index, bvid, arc_info: arc }) =>
-          ({ index, bvid, aid: arc.aid, cid: arc.cid, pages: arc.pages, type: 2 })),
+        userInfo: { isLogin: true, mid: ${uid} }, isRandomPlay: false,
+        get resourceList() { return storeState.resourceList; },
+        set resourceList(value) { storeState.resourceList = value; },
+        get listTotal() { return storeState.listTotal; },
+        set listTotal(value) { storeState.listTotal = value; },
+        get $children() {
+          return this.resourceList.map((info) => new NativeRow({ parent: this, propsData: { info } }, true));
+        },
         get validResourceList() { return this.resourceList; },
         set validResourceList(items) { this.resourceList = items; },
+        restoreWindow() { this.resourceList = records.map(nativeItem); },
+        async loadResourceList() {
+          const params = new URLSearchParams({ bvid: storeState.cursor.bvid, with_current: 'true' });
+          if (this.refuseWindow) params.set('mockRefusal', '1');
+          const response = await fetch('https://api.bilibili.com/x/v2/medialist/toview/web?' + params);
+          const payload = await response.json();
+          this.$store.commit('setListError', { code: payload.code === 0 ? 200 : 404 });
+          if (payload.code === 0) {
+            this.$store.commit('setResourceList', payload.data.list.map(nativeItem));
+            this.$store.commit('setListTotal', payload.data.count);
+          }
+        },
         t(key) { return key; },
         setResourceList(items) { this.resourceList = items; },
         setListTotal(total) { this.listTotal = total; watched.forEach((listener) => listener()); },
@@ -121,7 +164,10 @@ function html(url) {
           return this.validResourceList[index + offset] || {};
         },
         switchVideo(item) {
-          if (item.bvid) this.bvid = item.bvid;
+          if (item.bvid) {
+            this.bvid = item.bvid;
+            history.replaceState(null, '', '?bvid=' + item.bvid);
+          }
           window.lastSwitch = item.bvid || 'stopped';
           watched.forEach((listener) => listener());
         },
@@ -162,12 +208,14 @@ listeners.set('Fetch.requestPaused', async ({ requestId, request }) => {
     if (url.pathname === '/x/v2/history/toview/web') {
       data = { count: items.length, list: [] };
     } else if (url.pathname === '/x/v2/medialist/toview/web') {
-      mediaRequests += 1;
-      const start = (Number(url.searchParams.get('pn')) - 1) * 20;
+      const cursor = url.searchParams.get('bvid');
+      if (cursor) nativeWindowRequests += 1;
+      else mediaRequests += 1;
+      const start = cursor ? items.findIndex((item) => item.bvid === cursor) : (Number(url.searchParams.get('pn')) - 1) * 20;
       data = { count: items.length, has_more: start + 20 < items.length, list: items.slice(start, start + 20) };
     }
     assert.ok(data, `Unexpected API request ${url.pathname}`);
-    content = JSON.stringify({ code: 0, data });
+    content = JSON.stringify({ code: url.searchParams.has('mockRefusal') ? -400 : 0, data });
   } else {
     await command('Fetch.failRequest', { requestId, errorReason: 'Aborted' });
     return;
@@ -210,14 +258,12 @@ async function trustedClick(selector, farEdge = false) {
   await command('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
   await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
 }
-let approveDialog = false;
-let dialogs = 0;
-listeners.set('Page.javascriptDialogOpening', async ({ type, message }) => {
-  assert.equal(type, 'confirm');
-  assert.ok(message.includes('删除 1 条'));
-  dialogs += 1;
-  await command('Page.handleJavaScriptDialog', { accept: approveDialog });
-});
+const dialogOpen = `${panel}.querySelector('dialog').open`;
+async function confirmDelete(selector) {
+  await trustedClick(selector);
+  await until(dialogOpen);
+  await trustedClick('.confirm-delete');
+}
 const setMode = (mode) => evaluate(`(() => {
   const field = ${panel}.querySelector('[data-key="mode"]');
   field.value = ${JSON.stringify(mode)};
@@ -259,10 +305,26 @@ try {
 
   await setTitle('视频 25');
   await until(`${status}.includes("增强队列已启用")`);
-  await evaluate('site.validResourceList = site.validResourceList.slice(0, 20)');
+  const beforeCrossing = mediaRequests;
+  await evaluate('site.validResourceList = site.validResourceList.slice(0, 20); window.sameDocument = true;');
   await evaluate('finish()');
   await until(`window.site?.bvid === "${id(24)}" && ${status}?.includes("增强队列已启用")`);
   assert.ok((await evaluate('location.search')).includes(id(24)));
+  assert.equal(await evaluate('sameDocument'), true);
+  assert.equal(mediaRequests, beforeCrossing);
+  assert.equal(nativeWindowRequests, 1);
+  await setTitle('视频 2');
+  await evaluate('site.refuseWindow = true');
+  await trustedClick(cardSelector(id(1)), true);
+  await until(`${status}.includes("暂未加载目标稿件")`);
+  assert.equal(await evaluate('site.resourceList.length'), 1);
+  assert.equal(await evaluate('site.bvid'), id(24));
+  await evaluate('site.refuseWindow = false');
+  await trustedClick(cardSelector(id(1)), true);
+  await until(`site.bvid === "${id(1)}"`);
+  assert.equal(mediaRequests, beforeCrossing);
+  assert.equal(nativeWindowRequests, 3);
+  await evaluate(`site.restoreWindow(); site.switchVideo({ bvid: "${id(24)}" });`);
   await setTitle('视频 2');
   await setMode('random');
   const visited = new Set([id(24)]);
@@ -277,7 +339,7 @@ try {
   assert.equal(visited.size, 7);
   await evaluate('next()');
   await until('lastSwitch === "stopped"');
-  console.log('PASS A05 synthetic next outside native window, full navigation and random exhaustion');
+  console.log('PASS A05 native cursor switch, rollback, same document and random exhaustion');
 
   await setMode('sequence');
   const fromCard = cardSelector(id(1));
@@ -312,22 +374,25 @@ try {
   const mediaBeforeDelete = mediaRequests;
   const last = `button[data-bwlo-delete="${id(24)}"]`;
   await evaluate(`${panel}.querySelector('${last}').click()`);
-  assert.equal(dialogs, 0);
+  assert.equal(await evaluate(dialogOpen), false);
   await trustedClick(last);
-  assert.equal(dialogs, 1);
+  await until(dialogOpen);
+  await evaluate(`${panel}.querySelector('.confirm-delete').click()`);
+  assert.equal(await evaluate(dialogOpen), true);
+  await trustedClick('.cancel-delete');
   assert.equal(deleteRequests, 0);
-  approveDialog = true;
   refuseDelete = true;
-  await trustedClick(last);
+  await confirmDelete(last);
   await until(`${status}.includes("删除失败")`);
   assert.equal(deleteRequests, 1);
   assert.equal(await evaluate('site.listTotal'), 25);
   assert.equal(await evaluate(`${totals}.includes("全量 25 条")`), true);
   refuseDelete = false;
   await evaluate('site.validResourceList = site.validResourceList.slice(0, 20)');
-  await trustedClick(last);
+  await confirmDelete(last);
   await until(`${totals}.includes("全量 24 条")`);
   assert.equal(await evaluate('site.listTotal'), 24);
+  assert.equal(await evaluate('window.detachedDestroyed'), true);
   assert.equal(await evaluate(`Boolean(${panel}.querySelector('${last}'))`), false);
   assert.equal(mediaRequests, mediaBeforeDelete);
   await wait(1050);
@@ -339,7 +404,7 @@ try {
     site.$broadcastWatchlater({ action: "delete", video: { aid: ${removed.arc_info.aid} } });`);
   await until(`${totals}.includes("全量 23 条")`);
   assert.equal(mediaRequests, mediaBeforeDelete + 1);
-  await trustedClick(`button[data-bwlo-delete="${id(19)}"]`);
+  await confirmDelete(`button[data-bwlo-delete="${id(19)}"]`);
   await until(`${totals}.includes("全量 22 条")`);
   assert.equal(await evaluate('site.listTotal'), 22);
   assert.equal(await evaluate(`site.resourceList.some(({ bvid }) => bvid === "${id(19)}")`), false);
@@ -352,9 +417,14 @@ try {
   await until(`${totals}.includes("全量 22 条")`);
   await command('Page.navigate', { url: origin + anchor + '?reload=1' });
   await until(`${panel}?.querySelector('[data-key="title"]').value === "视频 2"`);
+  await trustedClick(`button[data-bwlo-delete="${id(1)}"]`);
+  await until(dialogOpen);
+  const deletesBeforeAccountChange = deleteRequests;
   uid = 9002;
   await evaluate('site.changeAccount(9002)');
   await until(`${status}?.includes("使用原生队列")`);
+  assert.equal(await evaluate(dialogOpen), false);
+  assert.equal(deleteRequests, deletesBeforeAccountChange);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');
   console.log('PASS A06/A07 synthetic native mutation, disable/enable, settings reload and account isolation');
 

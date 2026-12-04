@@ -108,7 +108,9 @@ export function start() {
       videos: snapshot?.videos ?? empty,
       filtered,
       current: native.current ?? new URL(location.href).searchParams.get('bvid'),
-      canDelete: Boolean(snapshot?.complete && !loading && account && account === native.account && native.canDelete),
+      account,
+      canDelete: Boolean(snapshot?.complete && !loading && account && account === native.account &&
+        native.deleteBlock === null),
     });
   }
 
@@ -269,7 +271,7 @@ export function start() {
       draw();
       return;
     }
-    reply('play', { aid: video.aid, bvid: video.bvid });
+    reply('play', { aid: video.aid, bvid: video.bvid, type: video.type });
   }
 
   function mount() {
@@ -316,6 +318,13 @@ export function start() {
           nativeVisible = !nativeVisible;
           draw();
         },
+        removeUnavailable: () => {
+          note = loading ? '列表正在同步，请稍后再删除。' : ({
+            random: '请将原生播单切回顺序模式，再从增强卡片删除。',
+            filter: '请进入无筛选的原生播放全部页后再删除。',
+          })[native.deleteBlock] ?? '当前无法连接原生删除，请使用原生列表。';
+          draw();
+        },
         copy: async (bvid) => {
           try {
             await navigator.clipboard.writeText(bvid);
@@ -328,7 +337,7 @@ export function start() {
         play: (video) => {
           selected = false;
           random.reset();
-          send('select', { bvid: video.bvid });
+          send('select', { bvid: video.bvid, aid: video.aid, type: video.type });
           return selected;
         },
       });
@@ -374,6 +383,10 @@ export function start() {
       done: '已从稍后再看移除。',
       sync: '已删除，原生列表暂未同步，可刷新页面核对。',
     })[status] ?? '';
+    draw();
+  });
+  receive('playback-status', () => {
+    note = 'B 站暂未加载目标稿件，可稍后再点一次。';
     draw();
   });
   receive('selected', () => { selected = true; });

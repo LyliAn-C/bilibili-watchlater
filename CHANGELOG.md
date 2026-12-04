@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.3 — 2026-12-04
+
+- Open the single-item confirmation within the sidebar. Execute deletion on a Bilibili row component and report success, failure, or unavailable native mode.
+- Use native cursor loading for out-of-window playback in the native sequence mode, keeping the current document and organizer data.
+- Restore the original native window when the target lookup fails, with synthetic Chrome coverage for retained state and safe delete behavior.
+
 ## 1.0.0-rc.2 — 2026-12-04
 
 - Added whole-card playback, optional uploader profile links, and optional BV clipboard actions.

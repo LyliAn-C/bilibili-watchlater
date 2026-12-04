@@ -88,12 +88,13 @@ function card(video, view, actions) {
   if (video.bvid && video.aid) {
     const remove = element('button', 'card-action remove-video', '删除');
     remove.type = 'button';
-    remove.disabled = !canDelete;
+    remove.setAttribute('aria-disabled', String(!canDelete));
     remove.dataset.bwloDelete = video.bvid;
-    remove.dataset.aid = video.aid;
-    if (video.nativeIndex !== null) remove.dataset.index = String(video.nativeIndex);
     remove.setAttribute('aria-label', `从稍后再看删除 ${video.title}`);
     remove.title = canDelete ? '从稍后再看删除' : '当前原生模式或列表状态暂不可删除';
+    remove.addEventListener('click', (event) => {
+      if (event.isTrusted) actions.remove(video);
+    });
     row.append(remove);
   }
   return row;
@@ -101,7 +102,7 @@ function card(video, view, actions) {
 
 export class Sidebar {
   constructor(container, actions) {
-    this.actions = actions;
+    this.actions = { ...actions, remove: (video) => this.confirmDelete(video) };
     this.container = container;
     this.host = element('div', 'bwlo-sidebar');
     this.root = this.host.attachShadow({ mode: 'open' });
@@ -158,9 +159,28 @@ export class Sidebar {
         <div class="empty" hidden>没有匹配的视频。<button type="button" data-action="reset">清除条件</button></div>
         <ol class="results" aria-label="筛选结果" tabindex="0"></ol>
         <button type="button" class="more" hidden>显示更多结果</button>
-      </div>`;
+      </div>
+      <dialog aria-labelledby="bwlo-remove-title">
+        <strong id="bwlo-remove-title">从稍后再看删除 1 条视频？</strong>
+        <p class="remove-summary"></p>
+        <p class="remove-effect"></p>
+        <div class="row">
+          <button type="button" class="cancel-delete" autofocus>取消</button>
+          <button type="button" class="confirm-delete">确认删除</button>
+        </div>
+      </dialog>`;
     this.root.append(style, section);
     this.$ = (selector) => this.root.querySelector(selector);
+    const dialog = this.$('dialog');
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) this.$('.confirm-delete').removeAttribute('data-account');
+    });
+    this.$('.cancel-delete').addEventListener('click', () => dialog.close());
+    this.$('.confirm-delete').addEventListener('click', (event) => {
+      if (!event.isTrusted) return;
+      dialog.close();
+      if (!event.defaultPrevented) actions.removeUnavailable();
+    });
     this.limit = batchSize;
     this.$('.more').addEventListener('click', () => {
       const start = this.limit;
@@ -219,9 +239,26 @@ export class Sidebar {
     this.$('.more').hidden = this.limit >= filtered.length;
   }
 
+  confirmDelete(video) {
+    if (!this.view.canDelete) return this.actions.removeUnavailable();
+    const dialog = this.$('dialog');
+    if (dialog.open) return;
+    const button = this.$('.confirm-delete');
+    button.dataset.bwloConfirmDelete = video.bvid;
+    button.dataset.aid = video.aid;
+    button.dataset.account = this.view.account;
+    if (video.nativeIndex !== null) button.dataset.index = String(video.nativeIndex);
+    else delete button.dataset.index;
+    this.$('.remove-summary').textContent = `${video.title}（${video.bvid}）`;
+    this.$('.remove-effect').textContent = '可重新添加，原加入时间和位置可能改变。' +
+      (this.view.current === video.bvid ? ' 此稿件正在播放，B 站可能切换并播放另一条。' : '');
+    dialog.showModal();
+  }
+
   update(view) {
     const previous = this.view;
     this.view = view;
+    if (previous?.account !== view.account && this.$('dialog').open) this.$('dialog').close();
     const { settings, snapshot, status, nativeVisible, countsAgree } = view;
     this.$('.status').textContent = status;
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';

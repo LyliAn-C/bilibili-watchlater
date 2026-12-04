@@ -33,7 +33,8 @@
       total: Number.isSafeInteger(vm?.listTotal) && vm.initFetched ? vm.listTotal : null,
       filtered,
       account,
-      canDelete: Boolean(account && !filtered && vm.isRandomPlay === false && deleteMethod(vm)),
+      deleteBlock: !account || !deleteDefinition(vm) ? 'structure'
+        : filtered ? 'filter' : vm.isRandomPlay ? 'random' : null,
     };
   }
 
@@ -87,6 +88,72 @@
     return true;
   }
 
+  function canLoadWindow(vm, target) {
+    return vm?.initFetched && vm.isRandomPlay === false && !state(vm).filtered &&
+      bvidPattern.test(target?.bvid) && idPattern.test(target.aid) && [2, 24].includes(target.type) &&
+      typeof vm.$store?.commit === 'function' && typeof vm.loadResourceList === 'function';
+  }
+
+  async function loadTarget(vm, target, enhanced) {
+    const existing = selectNative(vm, target.bvid);
+    if (existing) return existing;
+    if (!canLoadWindow(vm, target)) return null;
+    const store = vm.$store;
+    const previous = store.state;
+    if (previous.listResetting || previous.resourceListLoadTs) return null;
+    const { cursor, direction, resourceList, listTotal, listError } = previous;
+    const startVideo = vm.bvid;
+    const account = state(vm).account;
+    const targetCursor = { bvid: target.bvid, oid: target.aid, otype: target.type };
+    const ownsWindow = () => native === vm && supportedRoute() && state(vm).account === account &&
+      store.state.cursor === targetCursor;
+    let item = null;
+    store.commit('setListResetting', true);
+    try {
+      store.commit('setCursor', targetCursor);
+      store.commit('setDirection', false);
+      await vm.loadResourceList();
+      if (ownsWindow() && vm.bvid === startVideo && (!enhanced || armed) &&
+          store.state.listError?.code === 200) {
+        const found = selectNative(vm, target.bvid);
+        if (String(found?.aid) === target.aid) item = found;
+      }
+    } catch {
+      // The regular playlist URL remains the fallback for an incompatible native window.
+    } finally {
+      if (ownsWindow()) {
+        if (!item && vm.bvid === startVideo) {
+          store.commit('setResourceList', resourceList);
+          store.commit('setListTotal', listTotal);
+          store.commit('setListError', listError);
+        }
+        store.commit('setCursor', cursor);
+        store.commit('setDirection', direction);
+        store.commit('setListResetting', false);
+      }
+    }
+    return item;
+  }
+
+  async function findPlaybackTarget(vm, target, enhanced = false) {
+    if (pending) return {};
+    pending = true;
+    const startVideo = vm.bvid;
+    const account = state(vm).account;
+    try {
+      const supported = canLoadWindow(vm, target);
+      const item = await loadTarget(vm, target, enhanced);
+      if (vm !== native || !supportedRoute() || vm.bvid !== startVideo || state(vm).account !== account ||
+          (enhanced && !armed)) return {};
+      if (item) return item;
+      if (supported) send('playback-status', {});
+      else navigate(target);
+      return {};
+    } finally {
+      pending = false;
+    }
+  }
+
   function patch(vm) {
     const original = vm.getPrevAndNextVideo;
     const enhanced = async function (options) {
@@ -102,14 +169,7 @@
       const result = ask(this, options.offset);
       if (!result || result.action === 'native') return original.call(this, options);
       if (result.action !== 'play') return {};
-      const item = selectNative(this, result.bvid);
-      if (item) return item;
-      // Reset the native window around the new video when it has not been loaded by the site.
-      if (!pending) {
-        pending = navigate(result);
-        if (pending) setTimeout(() => { pending = false; }, 2000);
-      }
-      return {};
+      return findPlaybackTarget(this, result, true);
     };
     vm.getPrevAndNextVideo = enhanced;
     return () => {
@@ -136,10 +196,18 @@
     };
   }
 
-  function deleteMethod(vm) {
-    const definition = vm?.$options?.components?.ActionListItem;
-    const method = (definition?.options ?? definition)?.methods?.itemDelete;
-    return typeof method === 'function' ? method : null;
+  function deleteDefinition(vm) {
+    return vm?.$options?.components?.ActionListItem ??
+      vm?.$children?.find((child) => child.$options?.name === 'ActionListItem')?.constructor;
+  }
+
+  function createNativeRow(vm, item) {
+    const definition = deleteDefinition(vm);
+    const Ctor = typeof definition === 'function' ? definition : vm.$options?._base?.extend(definition);
+    if (typeof Ctor !== 'function') return null;
+    return new Ctor({ parent: vm, propsData: {
+      info: item, playlist: vm.playlist, isRandomPlay: vm.isRandomPlay,
+    } });
   }
 
   function updateNativeAfterDelete(vm, item, loaded, nativeIndex) {
@@ -155,14 +223,16 @@
     if (!event.isTrusted || deleting || !supportedRoute()) return;
     const [button] = event.composedPath();
     const root = button?.getRootNode?.();
-    if (!button?.matches?.('button[data-bwlo-delete]:enabled') ||
-        !root?.host?.matches('.bwlo-sidebar') || root.host.parentElement !== native?.$el) return;
+    if (!button?.matches?.('button[data-bwlo-confirm-delete]:enabled') ||
+        !button.closest('dialog')?.open ||
+        !root?.host?.matches('.bwlo-sidebar') || root.host.parentElement !== document.querySelector(sidebarSelector)) return;
+    event.preventDefault();
     const vm = native;
-    const { bwloDelete: bvid, aid, index } = button.dataset;
+    const { bwloConfirmDelete: bvid, aid, index, account } = button.dataset;
     const status = (value) => send('delete-status', { status: value });
-    if (!state(vm).canDelete || !bvidPattern.test(bvid) || !idPattern.test(aid) ||
-        !Array.isArray(vm.resourceList) || typeof vm.t !== 'function' ||
-        typeof vm.$broadcastWatchlater !== 'function') return status('unsupported');
+    const sameAccount = () => native === vm && state(vm).account === account;
+    if (state(vm).deleteBlock || !sameAccount() || !bvidPattern.test(bvid) || !idPattern.test(aid) ||
+        !Array.isArray(vm.resourceList)) return status('unsupported');
     const loaded = vm.resourceList.find((entry) => entry.bvid === bvid);
     const nativeIndex = index === undefined ? null : Number(index);
     if (loaded ? typeof vm.handleAfterDelete !== 'function' || String(loaded.aid) !== aid
@@ -170,32 +240,30 @@
         typeof vm.setListTotal !== 'function' || typeof vm.setResourceList !== 'function') {
       return status('unsupported');
     }
-    const title = button.closest('.result')?.querySelector('.result-title')?.textContent?.slice(0, 160) || bvid;
-    const playback = vm.bvid === bvid ? '\n此稿件正在播放，B 站可能切换并播放另一条。' : '';
-    if (!window.confirm(`从稍后再看删除 1 条视频？\n${title}\n${bvid}\n可重新添加，但原加入时间和位置可能改变。${playback}`)) return;
+    const existing = loaded && vm.$children?.find((child) =>
+      child.$options?.name === 'ActionListItem' && child.info?.bvid === bvid && String(child.info.aid) === aid);
     deleting = true;
-    button.disabled = true;
     status('pending');
     let confirmed = false;
+    let detached;
+    let row;
+    const success = () => { confirmed = true; };
     try {
       const item = loaded ?? { bvid, aid };
-      // Reuse the site's ActionListItem request and error handling without mounting another row.
-      await deleteMethod(vm).call({
-        isRandomPlay: vm.isRandomPlay,
-        playlist: vm.playlist,
-        t: vm.t.bind(vm),
-        $emit(name) { if (name === 'delete') confirmed = true; },
-        $broadcastWatchlater: vm.$broadcastWatchlater.bind(vm),
-      }, item, event);
+      row = existing || (detached = createNativeRow(vm, item));
+      if (!row || typeof row.itemDelete !== 'function' || typeof row.$on !== 'function') return status('unsupported');
+      row.$on('delete', success);
+      await row.itemDelete(item, event);
       if (!confirmed) return status('failed');
-      if (native === vm) await updateNativeAfterDelete(vm, item, loaded, nativeIndex);
+      if (!existing && sameAccount()) await updateNativeAfterDelete(vm, item, loaded, nativeIndex);
       status('done');
     } catch {
       status(confirmed ? 'sync' : 'failed');
     } finally {
-      if (confirmed && native === vm) send('changed', { action: 'delete', bvid, aid });
+      if (confirmed && sameAccount()) send('changed', { action: 'delete', bvid, aid });
+      row?.$off?.('delete', success);
+      detached?.$destroy?.();
       deleting = false;
-      button.disabled = false;
     }
   }
 
@@ -235,14 +303,13 @@
   });
   document.addEventListener(prefix + 'probe', () => synchronize(true));
   document.addEventListener('click', deleteFromCard, true);
-  document.addEventListener(prefix + 'select', (event) => {
+  document.addEventListener(prefix + 'select', async (event) => {
     const data = parse(event);
-    if (!native || !supportedRoute() || !bvidPattern.test(data?.bvid)) return;
-    const item = selectNative(native, data.bvid);
-    if (item) {
-      native.switchVideo(item);
-      send('selected', { bvid: data.bvid });
-    }
+    if (!native || !supportedRoute() || !bvidPattern.test(data?.bvid) || !idPattern.test(data.aid)) return;
+    const vm = native;
+    send('selected', { bvid: data.bvid });
+    const item = await findPlaybackTarget(vm, data);
+    if (item.bvid && vm === native) vm.switchVideo(item);
   });
   synchronize();
 })();

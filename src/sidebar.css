@@ -44,6 +44,11 @@ button:not(:disabled):hover, summary:hover, a:hover { color: #007da5; }
 .card-action { position: relative; z-index: 1; color: #007da5; }
 .copy-bvid { padding: 0; border: 0; font-size: inherit; background: transparent; }
 .remove-video { flex: none; margin-left: auto; color: #a53b43; padding: 1px 5px; font-size: 12px; }
+.remove-video[aria-disabled="true"] { opacity: .55; }
+.confirm-delete { color: #a53b43; }
+dialog { width: min(370px, calc(100vw - 32px)); border: 1px solid #d7dce0; border-radius: 8px; }
+dialog::backdrop { background: #0005; }
+dialog p { overflow-wrap: anywhere; }
 .card-settings { color: #555d66; font-size: 12px; }
 .card-settings label { display: inline-flex; align-items: center; margin: 3px 8px 0 0; }
 .details { font-size: 11px; }
