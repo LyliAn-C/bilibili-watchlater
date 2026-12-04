@@ -2,6 +2,7 @@ import { cardSettingKeys, groupUploaders, summarize } from './model.js';
 
 const batchSize = 40;
 const viewportBottomGap = 28;
+const minimumPanelHeight = 200;
 const when = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 
 function duration(seconds) {
@@ -223,9 +224,7 @@ export class Sidebar {
     };
     const options = { passive: true, signal: this.layoutEvents.signal };
     window.addEventListener('resize', scheduleFit, options);
-    window.addEventListener('scroll', scheduleFit, options);
     window.visualViewport?.addEventListener('resize', scheduleFit, options);
-    window.visualViewport?.addEventListener('scroll', scheduleFit, options);
     this.layoutObserver = new ResizeObserver(scheduleFit);
     this.layoutObserver.observe(container.parentElement ?? container);
     this.fitViewport();
@@ -233,11 +232,11 @@ export class Sidebar {
 
   fitViewport() {
     const section = this.$('section');
-    const viewport = window.visualViewport;
-    const top = viewport?.offsetTop ?? 0;
-    const bottom = top + (viewport?.height ?? document.documentElement.clientHeight);
-    const panelTop = Math.max(top, section.getBoundingClientRect().top);
-    const height = Math.max(0, Math.floor(bottom - panelTop - viewportBottomGap));
+    const viewportHeight = window.visualViewport?.height ?? document.documentElement.clientHeight;
+    // Measure the normal page position, so scrolling cannot add room to the sidebar.
+    const panelTop = Math.max(0, section.getBoundingClientRect().top + window.scrollY);
+    const available = Math.max(0, viewportHeight - viewportBottomGap);
+    const height = Math.floor(Math.min(available, Math.max(minimumPanelHeight, available - panelTop)));
     const value = `${height}px`;
     if (section.style.getPropertyValue('--panel-height') !== value) {
       section.style.setProperty('--panel-height', value);

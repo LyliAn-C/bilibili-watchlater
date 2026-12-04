@@ -296,7 +296,7 @@ try {
   const section = `${panel}.querySelector('section')`;
   const panelHeight = `${section}.getBoundingClientRect().height`;
   const panelBottom = `${section}.getBoundingClientRect().bottom`;
-  const fitsViewport = `Math.abs(${panelBottom} - (visualViewport.offsetTop + visualViewport.height - 28)) <= 1`;
+  const fitsViewport = `Math.abs(${panelBottom} + scrollY - (visualViewport.height - 28)) <= 1`;
   const viewport = `${panel}.querySelector('.results-viewport')`;
   const viewportHeight = `${viewport}.clientHeight`;
   await until(`getComputedStyle(${section}).display === 'grid'`);
@@ -353,14 +353,41 @@ try {
   await until(fitsViewport);
   assert.ok(await evaluate(panelHeight) < baseHeight);
   await command('Emulation.setDeviceMetricsOverride', {
-    width: 450, height: 520, deviceScaleFactor: 1, mobile: false,
+    width: 450, height: 520, deviceScaleFactor: 1.25, mobile: false,
   });
   await until(fitsViewport);
+  assert.equal(await evaluate('devicePixelRatio'), 1.25);
+  const beforeScroll = await evaluate(`({ height: ${panelHeight}, results: ${viewportHeight},
+    bottom: ${panelBottom} + scrollY })`);
+  await evaluate(`(() => {
+    const tail = document.createElement('div');
+    tail.id = 'fixture-scroll-tail';
+    tail.style.height = '900px';
+    document.body.append(tail);
+    window.scrollTo(0, 120);
+  })()`);
+  await until('scrollY === 120');
+  const waitForLayout = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  await waitForLayout();
+  assert.equal(await evaluate(panelHeight), beforeScroll.height);
+  assert.equal(await evaluate(viewportHeight), beforeScroll.results);
+  assert.equal(await evaluate(`${panelBottom} + scrollY`), beforeScroll.bottom);
+
+  // A layout measurement triggered by viewport resizing must also use the document position.
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 450, height: 550, deviceScaleFactor: 1.25, mobile: false,
+  });
+  await until(fitsViewport);
+  assert.equal(await evaluate('scrollY'), 120);
+  assert.ok(Math.abs(await evaluate(panelHeight) - beforeScroll.height - 30) <= 1);
+  await evaluate('window.scrollTo(0, 0)');
+  await until('scrollY === 0');
+  await evaluate('document.querySelector("#fixture-scroll-tail").remove()');
   await evaluate('document.querySelector("#fixture-inset").remove()');
   await command('Emulation.clearDeviceMetricsOverride');
   await until(fitsViewport);
   assert.equal(await evaluate(panelHeight), baseHeight);
-  console.log('PASS fixed settings layout fits the visible viewport at different offsets and window sizes');
+  console.log('PASS sidebar keeps its height on page scroll at 125% scaling and fits resized windows');
 
   await setTitle('视频 3');
   await until(`${status}.includes("增强队列已启用")`);

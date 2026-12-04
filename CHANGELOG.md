@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.10 — 2026-12-04
+
+- Keep the sidebar height stable when the page scrolls. Size it from its document position and viewport height in CSS pixels, including at 125% device scaling.
+
 ## 1.0.0-rc.9 — 2026-12-04
 
 - Add separate saved settings for displaying a video's added date and publication date.
