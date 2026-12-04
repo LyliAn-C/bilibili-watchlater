@@ -35,12 +35,6 @@ async function request(path, signal) {
   }
 }
 
-export async function readAccount(signal, get = request) {
-  const data = await get('/x/web-interface/nav', signal);
-  if (data.isLogin !== true || !isId(data.mid)) throw new ListError('login');
-  return String(data.mid);
-}
-
 export async function readFirstPage(signal, get = request) {
   const page = await get(pagePath(1), signal);
   validatePage(page);
@@ -51,6 +45,12 @@ export function listHead(page) {
   return JSON.stringify([page.count, page.has_more, page.list.map((item) => [
     item.index, item.bvid, item.arc_info?.aid, item.bangumi_info?.ep_id, item.arc_info?.state,
   ])]);
+}
+
+export function matchesSnapshotHead(page, snapshot) {
+  return page.count === snapshot.total && Boolean(page.has_more) === (page.count > page.list.length) &&
+    page.list.length === Math.min(snapshot.videos.length, pageSize) && page.list.every((item, index) =>
+    normalizeVideo(item, null, index).key === snapshot.videos[index]?.key);
 }
 
 function positiveNumber(value) {
@@ -100,6 +100,7 @@ export function normalizeVideo(raw, metadata, index) {
     seasonId,
     episodeId,
     index,
+    nativeIndex: Number.isSafeInteger(raw.index) && raw.index >= 0 ? raw.index : null,
     title: text(arc.translated_title) || text(arc.title) || text(metadata?.title) || '标题未知',
     uploaderUid: isId(uploaderUid) ? String(uploaderUid) : null,
     uploaderName: text(arc.owner?.name) || text(metadata?.owner?.name),
@@ -154,12 +155,19 @@ export async function readList({ signal, firstPage, progress = () => {}, get = r
   const nativeIndexes = new Set();
   let complete = false;
   let issue = null;
+  let batch = [];
   for (let pn = 1; pn <= maxPages; pn += 1) {
     signal?.throwIfAborted();
     try {
-      if (pn > 1) await pace();
-      signal?.throwIfAborted();
-      const page = pn === 1 ? first : await get(pagePath(pn), signal);
+      if (pn > 1 && !batch.length) {
+        await pace();
+        signal?.throwIfAborted();
+        const size = Math.max(1, Math.min(3, Math.ceil(total / pageSize) - pn + 1, maxPages - pn + 1));
+        batch = await Promise.allSettled(Array.from({ length: size }, (_, index) => get(pagePath(pn + index), signal)));
+      }
+      const result = pn === 1 ? { status: 'fulfilled', value: first } : batch.shift();
+      if (result.status === 'rejected') throw result.reason;
+      const page = result.value;
       validatePage(page);
       if (page.count !== total || (page.has_more && page.list.length === 0)) {
         throw new ListError('changed');

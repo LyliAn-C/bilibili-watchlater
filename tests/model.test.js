@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ListError, normalizeVideo, readAccount, readList } from '../src/data.js';
-import { settingsFrom, filterVideos, groupUploaders, hasCustomQueue, summarize } from '../src/model.js';
+import { ListError, matchesSnapshotHead, normalizeVideo, readList } from '../src/data.js';
+import { isId, settingsFrom, filterVideos, groupUploaders, hasCustomQueue, summarize } from '../src/model.js';
 import { RandomTraversal } from '../src/queue.js';
 import { record, pagedFixture } from './fixtures.js';
 
@@ -39,6 +39,24 @@ test('T01 detects duplicates, early end, mutation, and transport failure', async
     assert.ok(result.videos.length >= 20 && result.videos.length < 722);
     assert.equal(new Set(result.videos.map(({ key }) => key)).size, result.videos.length);
   }
+});
+
+test('pagination limits concurrency, preserves ordering and verifies a locally removed item', async () => {
+  let active = 0;
+  let peak = 0;
+  const get = pagedFixture(baseline, async (page, pn) => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, pn % 3 + 1));
+    active -= 1;
+    return page;
+  });
+  const result = await readList({ get, pace });
+  assert.equal(peak, 3);
+  assert.deepEqual(result.videos.map(({ bvid }) => bvid), baseline.map(({ bvid }) => bvid));
+  const after = { total: 721, videos: result.videos.slice(1) };
+  assert.equal(matchesSnapshotHead({ count: 721, has_more: true, list: baseline.slice(1, 21) }, after), true);
+  assert.equal(matchesSnapshotHead({ count: 721, has_more: true, list: baseline.slice(0, 20) }, after), false);
 });
 
 test('T01 rejects unsupported shape and propagates logout or cancellation', async () => {
@@ -114,13 +132,15 @@ test('A04 keeps unknown values last, stable ties, and known-duration sums', () =
   assert.deepEqual(summarize(source), { count: 4, missing: 1, seconds: 1799 });
 });
 
-test('A07 validates uid and persisted fields', async () => {
-  assert.equal(await readAccount(null, async () => ({ isLogin: true, mid: 78 })), '78');
-  await assert.rejects(readAccount(null, async () => ({ isLogin: true, mid: 2 ** 53 })), { code: 'login' });
+test('A07 validates UID and persisted fields', () => {
+  assert.equal(isId(78), true);
+  assert.equal(isId(2 ** 53), false);
   assert.deepEqual(settingsFrom({ uploaderIds: [8, '8', {}, '-1'], duration: '__proto__', enabled: false }), {
     enabled: false, uploaderIds: ['8'], uploaderSort: 'count', title: '', duration: 'all',
-    sort: 'addedAt', direction: 'desc', mode: 'sequence',
+    sort: 'addedAt', direction: 'desc', mode: 'sequence', uploaderLink: true, copyBvid: true,
   });
+  assert.equal(settingsFrom({ uploaderLink: false }).uploaderLink, false);
+  assert.equal(settingsFrom({ copyBvid: false }).copyBvid, false);
 });
 
 test('A05 shuffle visits only matches once across document reloads and terminates', () => {

@@ -34,10 +34,17 @@ button:not(:disabled):hover, summary:hover, a:hover { color: #007da5; }
 .uploader small { margin-left: auto; flex: none; color: #555d66; }
 .results { margin: 0; padding: 0; list-style: none; max-height: min(34vh, 360px); }
 .results:empty { display: none; }
-.result { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-bottom: 1px solid #eff1f3; }
+.result { position: relative; display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-bottom: 1px solid #eff1f3; }
+.result.playable:hover { background: #f2f9fc; }
 .result[aria-current="true"] { background: #e9f8ff; }
 .cover { flex: 0 0 auto; width: 62px; aspect-ratio: 16 / 10; border-radius: 4px; object-fit: cover; }
 .result-info { min-width: 0; overflow-wrap: anywhere; }
 .result-title { font-weight: 600; color: inherit; text-decoration: none; }
+.result-title[href]::after { position: absolute; inset: 0; content: ""; }
+.card-action { position: relative; z-index: 1; color: #007da5; }
+.copy-bvid { padding: 0; border: 0; font-size: inherit; background: transparent; }
+.remove-video { flex: none; margin-left: auto; color: #a53b43; padding: 1px 5px; font-size: 12px; }
+.card-settings { color: #555d66; font-size: 12px; }
+.card-settings label { display: inline-flex; align-items: center; margin: 3px 8px 0 0; }
 .details { font-size: 11px; }
 .more { justify-self: start; }

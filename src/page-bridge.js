@@ -12,6 +12,7 @@
   let pending = false;
   let requestNumber = 0;
   let armed = false;
+  let deleting = false;
 
   function supportedRoute() {
     return /^\/(?:list|medialist\/play)\/watchlater\/?$/.test(location.pathname);
@@ -22,12 +23,17 @@
   }
 
   function state(vm) {
+    const uid = vm?.userInfo?.isLogin === true ? vm.userInfo.mid : null;
+    const account = idPattern.test(uid) && (typeof uid === 'string' || Number.isSafeInteger(uid)) ? String(uid) : null;
+    const filtered = Boolean(Object.values(vm?.$store?.state?.watchlaterCfg ?? {}).some(Boolean));
     return {
       ready: Boolean(vm && typeof vm.getPrevAndNextVideo === 'function' && typeof vm.switchVideo === 'function'),
       current: bvidPattern.test(vm?.bvid) ? vm.bvid : null,
       part: Number(vm?.p) || 1,
       total: Number.isSafeInteger(vm?.listTotal) && vm.initFetched ? vm.listTotal : null,
-      filtered: Boolean(Object.values(vm?.$store?.state?.watchlaterCfg ?? {}).some(Boolean)),
+      filtered,
+      account,
+      canDelete: Boolean(account && !filtered && vm.isRandomPlay === false && deleteMethod(vm)),
     };
   }
 
@@ -49,7 +55,8 @@
     };
     document.addEventListener(prefix + 'decision', receive);
     try {
-      send('handoff', { id, offset, ...state(vm) });
+      const { current, total, filtered } = state(vm);
+      send('handoff', { id, offset, current, total, filtered });
     } finally {
       document.removeEventListener(prefix + 'decision', receive);
     }
@@ -117,13 +124,79 @@
     if (typeof original !== 'function') return null;
     const wrapper = function (data) {
       const result = original.apply(this, arguments);
-      if (supportedRoute() && ['add', 'delete'].includes(data?.action)) send('changed', {});
+      if (supportedRoute() && ['add', 'delete'].includes(data?.action)) {
+        const aid = idPattern.test(data.video?.aid) ? String(data.video.aid) : null;
+        send('changed', { action: data.action, aid });
+      }
       return result;
     };
     owner.$broadcastWatchlater = wrapper;
     return () => {
       if (owner.$broadcastWatchlater === wrapper) owner.$broadcastWatchlater = original;
     };
+  }
+
+  function deleteMethod(vm) {
+    const definition = vm?.$options?.components?.ActionListItem;
+    const method = (definition?.options ?? definition)?.methods?.itemDelete;
+    return typeof method === 'function' ? method : null;
+  }
+
+  function updateNativeAfterDelete(vm, item, loaded, nativeIndex) {
+    if (loaded) return vm.handleAfterDelete(item);
+    // The target is outside the loaded window. Keep its cursor window and update the positions.
+    const index = vm.playReverse ? vm.listTotal - 1 - nativeIndex : nativeIndex;
+    vm.setResourceList(vm.resourceList.map((entry) =>
+      entry.index > index ? { ...entry, index: entry.index - 1 } : entry));
+    vm.setListTotal(vm.listTotal - 1);
+  }
+
+  async function deleteFromCard(event) {
+    if (!event.isTrusted || deleting || !supportedRoute()) return;
+    const [button] = event.composedPath();
+    const root = button?.getRootNode?.();
+    if (!button?.matches?.('button[data-bwlo-delete]:enabled') ||
+        !root?.host?.matches('.bwlo-sidebar') || root.host.parentElement !== native?.$el) return;
+    const vm = native;
+    const { bwloDelete: bvid, aid, index } = button.dataset;
+    const status = (value) => send('delete-status', { status: value });
+    if (!state(vm).canDelete || !bvidPattern.test(bvid) || !idPattern.test(aid) ||
+        !Array.isArray(vm.resourceList) || typeof vm.t !== 'function' ||
+        typeof vm.$broadcastWatchlater !== 'function') return status('unsupported');
+    const loaded = vm.resourceList.find((entry) => entry.bvid === bvid);
+    const nativeIndex = index === undefined ? null : Number(index);
+    if (loaded ? typeof vm.handleAfterDelete !== 'function' || String(loaded.aid) !== aid
+      : !Number.isSafeInteger(nativeIndex) || nativeIndex < 0 || nativeIndex >= vm.listTotal ||
+        typeof vm.setListTotal !== 'function' || typeof vm.setResourceList !== 'function') {
+      return status('unsupported');
+    }
+    const title = button.closest('.result')?.querySelector('.result-title')?.textContent?.slice(0, 160) || bvid;
+    const playback = vm.bvid === bvid ? '\n此稿件正在播放，B 站可能切换并播放另一条。' : '';
+    if (!window.confirm(`从稍后再看删除 1 条视频？\n${title}\n${bvid}\n可重新添加，但原加入时间和位置可能改变。${playback}`)) return;
+    deleting = true;
+    button.disabled = true;
+    status('pending');
+    let confirmed = false;
+    try {
+      const item = loaded ?? { bvid, aid };
+      // Reuse the site's ActionListItem request and error handling without mounting another row.
+      await deleteMethod(vm).call({
+        isRandomPlay: vm.isRandomPlay,
+        playlist: vm.playlist,
+        t: vm.t.bind(vm),
+        $emit(name) { if (name === 'delete') confirmed = true; },
+        $broadcastWatchlater: vm.$broadcastWatchlater.bind(vm),
+      }, item, event);
+      if (!confirmed) return status('failed');
+      if (native === vm) await updateNativeAfterDelete(vm, item, loaded, nativeIndex);
+      status('done');
+    } catch {
+      status(confirmed ? 'sync' : 'failed');
+    } finally {
+      if (confirmed && native === vm) send('changed', { action: 'delete', bvid, aid });
+      deleting = false;
+      button.disabled = false;
+    }
   }
 
   function findNative() {
@@ -161,6 +234,7 @@
     if (supportedRoute()) synchronize();
   });
   document.addEventListener(prefix + 'probe', () => synchronize(true));
+  document.addEventListener('click', deleteFromCard, true);
   document.addEventListener(prefix + 'select', (event) => {
     const data = parse(event);
     if (!native || !supportedRoute() || !bvidPattern.test(data?.bvid)) return;

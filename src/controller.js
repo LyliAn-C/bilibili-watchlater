@@ -1,5 +1,5 @@
-import { ListError, listHead, readAccount, readFirstPage, readList } from './data.js';
-import { defaults, filterVideos, hasCustomQueue, isBvid, settingsFrom } from './model.js';
+import { ListError, listHead, matchesSnapshotHead, readFirstPage, readList } from './data.js';
+import { defaults, filterVideos, hasCustomQueue, isBvid, isId, settingsFrom } from './model.js';
 import { RandomTraversal } from './queue.js';
 import { Sidebar } from './sidebar.js';
 
@@ -63,6 +63,8 @@ export function start() {
   let selected = false;
   let holdQueue = false;
   let inRoute = true;
+  let lastProbe = 0;
+  let armed = false;
 
   function sameRoute() {
     return /^\/(?:list|medialist\/play)\/watchlater\/?$/.test(location.pathname);
@@ -79,7 +81,11 @@ export function start() {
 
   function draw() {
     const queue = queueStatus();
-    send('arm', { active: queue === 'active' || (settings.enabled && loading && holdQueue) });
+    const active = queue === 'active' || (settings.enabled && loading && holdQueue);
+    if (armed !== active) {
+      armed = active;
+      send('arm', { active });
+    }
     let status = '';
     if (settings.enabled) {
       status = progress || errors[error] || note || ({
@@ -88,7 +94,8 @@ export function start() {
         unsupported: '暂未识别原生播放器，结果支持手动点播。',
         filtered: '当前原生播单已有筛选，请从稍后再看页进入无筛选的播放全部。',
         mismatch: '列表总数与原生播单不一致，请刷新后重试。',
-        inactive: snapshot ? '数据尚未齐全，当前使用原生队列。' : '等待读取列表。',
+        inactive: snapshot ? '数据尚未齐全，当前使用原生队列。'
+          : native.ready ? '等待 B 站页面提供登录状态。' : '暂未识别原生播放器，等待读取列表。',
       })[queue];
     }
     sidebar?.update({
@@ -101,6 +108,7 @@ export function start() {
       videos: snapshot?.videos ?? empty,
       filtered,
       current: native.current ?? new URL(location.href).searchParams.get('bvid'),
+      canDelete: Boolean(snapshot?.complete && !loading && account && account === native.account && native.canDelete),
     });
   }
 
@@ -111,24 +119,20 @@ export function start() {
   }
 
   async function refresh({ force = false, probe = false } = {}) {
-    if (!sidebar || !sameRoute() || (task && !force)) return;
+    const uid = native.account;
+    if (!sidebar || !sameRoute() || !isId(uid) || (task && !force)) return;
     task?.abort();
     const controller = new AbortController();
     const { signal } = controller;
     task = controller;
-    holdQueue ||= queueStatusBeforeLoading();
-    loading = true;
     checkedAt = Date.now();
-    error = null;
-    note = '';
-    progress = '正在确认 B 站登录状态…';
-    draw();
+    const quiet = probe && snapshot?.complete && account === uid;
+    if (!quiet) showLoading('正在读取稍后再看列表…');
     try {
-      const uid = await readAccount(signal);
-      signal.throwIfAborted();
       if (account !== uid) {
         account = null;
         snapshot = null;
+        head = null;
         settings = settingsFrom();
         compute();
         const key = settingsKey(uid);
@@ -138,11 +142,15 @@ export function start() {
         settings = settingsFrom(stored[key]);
       }
       if (!settings.enabled) return;
-      progress = '正在读取稍后再看列表…';
-      draw();
       const firstPage = await readFirstPage(signal);
       const nextHead = listHead(firstPage);
-      if (probe && snapshot?.complete && head === nextHead && Date.now() - loadedAt < 600_000) return;
+      if (quiet && Date.now() - loadedAt < 600_000 && (head === nextHead ||
+          (head === null && matchesSnapshotHead(firstPage, snapshot)))) {
+        head = nextHead;
+        error = null;
+        return;
+      }
+      if (quiet) showLoading('检测到列表变化，正在同步…');
       const data = await readList({
         signal,
         firstPage,
@@ -151,8 +159,8 @@ export function start() {
           draw();
         },
       });
-      if (await readAccount(signal) !== uid) throw new ListError('account');
       signal.throwIfAborted();
+      if (native.account !== uid) throw new ListError('account');
       snapshot = data;
       head = nextHead;
       loadedAt = Date.now();
@@ -165,7 +173,7 @@ export function start() {
         settings = settingsFrom();
         random.reset();
       }
-      snapshot = null;
+      if (!quiet || failure.code === 'login' || failure.code === 'account') snapshot = null;
       error = failure.code ?? 'response';
       compute();
     } finally {
@@ -177,6 +185,15 @@ export function start() {
         draw();
       }
     }
+  }
+
+  function showLoading(message) {
+    holdQueue ||= queueStatusBeforeLoading();
+    loading = true;
+    error = null;
+    note = '';
+    progress = message;
+    draw();
   }
 
   function save(next, recompute = true) {
@@ -193,15 +210,32 @@ export function start() {
     else draw();
   }
 
-  function changed() {
+  function scheduleSync() {
     if (!settings.enabled || !sidebar) return;
-    // Suspend decisions immediately when a native mutation has succeeded.
-    holdQueue ||= queueStatusBeforeLoading();
-    loading = true;
-    progress = '原生列表已更新，正在同步…';
-    draw();
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => refresh({ force: true }), 300);
+    syncTimer = setTimeout(() => refresh({ force: true, probe: true }), 750);
+  }
+
+  function changed(data) {
+    if (!settings.enabled || !sidebar) return;
+    if (data.action === 'delete' && snapshot?.complete && account === native.account) {
+      const matches = snapshot.videos.filter((video) => isBvid(data.bvid)
+        ? video.bvid === data.bvid
+        : isId(data.aid) && video.aid === data.aid);
+      if (matches.length === 1) {
+        const removed = matches[0];
+        task?.abort();
+        const videos = snapshot.videos.filter((video) => video !== removed).map((video) =>
+          removed.nativeIndex !== null && video.nativeIndex !== null && video.nativeIndex > removed.nativeIndex
+            ? { ...video, nativeIndex: video.nativeIndex - 1 }
+            : video);
+        snapshot = { ...snapshot, videos, total: snapshot.total - 1 };
+        head = null;
+        note = '已从稍后再看移除。';
+        compute();
+      }
+    }
+    scheduleSync();
   }
 
   function queueStatusBeforeLoading() {
@@ -255,9 +289,11 @@ export function start() {
       sidebar.destroy();
       sidebar = null;
     }
-    if (header && !sidebar) {
+    const mounted = header && !sidebar;
+    if (mounted) {
       sidebar = new Sidebar(container, {
-        update: (key, value) => save({ ...settings, [key]: value }, key !== 'uploaderSort'),
+        update: (key, value) => save({ ...settings, [key]: value },
+          !['uploaderSort', 'uploaderLink', 'copyBvid'].includes(key)),
         uploader: (uid, checked) => {
           const ids = new Set(settings.uploaderIds);
           if (checked) ids.add(uid);
@@ -265,7 +301,8 @@ export function start() {
           save({ ...settings, uploaderIds: [...ids] });
         },
         'clear-uploaders': () => save({ ...settings, uploaderIds: [] }),
-        reset: () => save({ ...defaults, uploaderSort: settings.uploaderSort }),
+        reset: () => save({ ...defaults, uploaderSort: settings.uploaderSort,
+          uploaderLink: settings.uploaderLink, copyBvid: settings.copyBvid }),
         toggle: () => {
           save({ ...settings, enabled: !settings.enabled }, false);
           if (settings.enabled) refresh({ force: true });
@@ -279,6 +316,15 @@ export function start() {
           nativeVisible = !nativeVisible;
           draw();
         },
+        copy: async (bvid) => {
+          try {
+            await navigator.clipboard.writeText(bvid);
+            note = 'BV 号已复制。';
+          } catch {
+            note = '复制失败，可手动选中 BV 号。';
+          }
+          draw();
+        },
         play: (video) => {
           selected = false;
           random.reset();
@@ -287,25 +333,49 @@ export function start() {
         },
       });
       draw();
-      if (!snapshot && !task) refresh();
     }
-    send('probe');
+    if (mounted || Date.now() - lastProbe > 2000) {
+      lastProbe = Date.now();
+      send('probe');
+    }
+    if (sidebar && !snapshot && !task && account !== native.account && native.account) refresh();
   }
 
   receive('state', (state) => {
     const oldTotal = native.total;
     const oldCurrent = native.current;
+    const oldAccount = native.account;
     native = state;
+    if (oldAccount !== state.account) {
+      task?.abort();
+      snapshot = null;
+      account = null;
+      settings = settingsFrom();
+      random.reset();
+      compute();
+      if (state.account) refresh({ force: true });
+      return;
+    }
     if (snapshot?.complete && !state.filtered && Number.isSafeInteger(oldTotal) &&
         Number.isSafeInteger(state.total) && oldTotal !== state.total && state.total !== snapshot.total) {
-      changed();
+      scheduleSync();
     } else {
       if (note && state.current !== oldCurrent) note = '';
       draw();
     }
   });
   receive('changed', changed);
-  document.addEventListener('bili-card-watch-later-change', changed);
+  document.addEventListener('bili-card-watch-later-change', scheduleSync);
+  receive('delete-status', ({ status }) => {
+    note = ({
+      failed: '删除失败，列表保持原状。',
+      unsupported: '当前原生模式或可用数据不支持删除此稿件。',
+      pending: '正在通过 B 站移除此稿件…',
+      done: '已从稍后再看移除。',
+      sync: '已删除，原生列表暂未同步，可刷新页面核对。',
+    })[status] ?? '';
+    draw();
+  });
   receive('selected', () => { selected = true; });
   receive('handoff', fromPlayer);
 

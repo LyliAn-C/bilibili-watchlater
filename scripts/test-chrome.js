@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { record } from '../tests/fixtures.js';
 
-const extension = resolve(process.argv[2] ?? 'dist/unpacked-1.0.0-rc.1');
+const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
+const extension = resolve(process.argv[2] ?? `dist/unpacked-${manifest.version_name}`);
 const chrome = process.env.BWLO_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 await mkdir('tmp', { recursive: true });
 const profile = resolve(await mkdtemp('tmp/chrome-'));
@@ -51,7 +52,7 @@ function command(method, params = {}, session = sessionId) {
       reject(new Error(`${method} timed out`));
     }, 12_000);
     pending.set(id, { resolve, reject, timer });
-    browser.stdio[3].write(JSON.stringify({ id, method, params, sessionId: session }) + '\0');
+    browser.stdio[3].write(JSON.stringify({ id, method, params, sessionId: session ?? undefined }) + '\0');
   });
 }
 
@@ -63,6 +64,8 @@ let items = Array.from({ length: 25 }, (_, index) => {
   return item;
 });
 let mediaRequests = 0;
+let deleteRequests = 0;
+let refuseDelete = false;
 const anchor = '/list/watchlater';
 const id = (index) => record(index).bvid;
 
@@ -83,11 +86,34 @@ function html(url) {
       const records = ${JSON.stringify(items)};
       const watched = new Set();
       const fake = {
-        $options: { name: 'ActionList' }, $store: { state: { watchlaterCfg: {} } },
+        $el: root,
+        $options: { name: 'ActionList', components: { ActionListItem: { methods: {
+          async itemDelete(item) {
+            const response = await fetch('https://www.bilibili.com/x/v2/history/toview/del', {
+              method: 'POST', body: new URLSearchParams({ bvids: item.bvid })
+            });
+            if ((await response.json()).code !== 0) return;
+            this.$emit('delete', item);
+            this.$broadcastWatchlater({ action: 'delete', video: { aid: item.aid } });
+          }
+        } } } }, $store: { state: { watchlaterCfg: {} } },
         playlist: { type: 2 }, initFetched: true, bvid: ${JSON.stringify(initial.bvid)}, p: 1,
-        listTotal: records.length,
-        validResourceList: records.map(({ bvid, arc_info: arc }) =>
-          ({ bvid, aid: arc.aid, cid: arc.cid, pages: arc.pages, type: 2 })),
+        listTotal: records.length, userInfo: { isLogin: true, mid: ${uid} }, isRandomPlay: false,
+        resourceList: records.map(({ index, bvid, arc_info: arc }) =>
+          ({ index, bvid, aid: arc.aid, cid: arc.cid, pages: arc.pages, type: 2 })),
+        get validResourceList() { return this.resourceList; },
+        set validResourceList(items) { this.resourceList = items; },
+        t(key) { return key; },
+        setResourceList(items) { this.resourceList = items; },
+        setListTotal(total) { this.listTotal = total; watched.forEach((listener) => listener()); },
+        handleAfterDelete(item) {
+          this.setResourceList(this.resourceList.filter(({ bvid }) => bvid !== item.bvid));
+          this.setListTotal(this.listTotal - 1);
+        },
+        changeAccount(uid) {
+          this.userInfo = { isLogin: true, mid: uid };
+          watched.forEach((listener) => listener());
+        },
         $watch(_read, listener) { watched.add(listener); return () => watched.delete(listener); },
         $broadcastWatchlater() {},
         async getPrevAndNextVideo({ offset }) {
@@ -119,15 +145,21 @@ listeners.set('Fetch.requestPaused', async ({ requestId, request }) => {
   if (url.origin === origin && url.pathname === anchor) {
     content = html(url);
     headers.push({ name: 'Content-Type', value: 'text/html; charset=utf-8' });
+  } else if (url.origin === origin && url.pathname === '/x/v2/history/toview/del') {
+    assert.equal(request.method, 'POST');
+    deleteRequests += 1;
+    const bvid = new URLSearchParams(request.postData).get('bvids');
+    assert.ok(items.some((item) => item.bvid === bvid));
+    if (!refuseDelete) items = items.filter((item) => item.bvid !== bvid);
+    content = JSON.stringify({ code: refuseDelete ? -400 : 0 });
+    headers.push({ name: 'Content-Type', value: 'application/json' });
   } else if (url.hostname === 'api.bilibili.com') {
     assert.equal(request.method, 'GET');
     headers.push({ name: 'Access-Control-Allow-Origin', value: origin },
       { name: 'Access-Control-Allow-Credentials', value: 'true' },
       { name: 'Content-Type', value: 'application/json' });
     let data;
-    if (url.pathname === '/x/web-interface/nav') {
-      data = { isLogin: true, mid: uid };
-    } else if (url.pathname === '/x/v2/history/toview/web') {
+    if (url.pathname === '/x/v2/history/toview/web') {
       data = { count: items.length, list: [] };
     } else if (url.pathname === '/x/v2/medialist/toview/web') {
       mediaRequests += 1;
@@ -167,6 +199,25 @@ const setTitle = (title) => evaluate(`(() => {
   field.dispatchEvent(new Event("input"));
 })()`);
 const click = (action) => evaluate(`${panel}.querySelector('[data-action="${action}"]').click()`);
+const cardSelector = (bvid) => `.result:has(button[data-bwlo-delete="${bvid}"])`;
+async function trustedClick(selector, farEdge = false) {
+  const { x, y } = await evaluate(`(() => {
+    const node = ${panel}.querySelector(${JSON.stringify(selector)});
+    node.scrollIntoView({ block: 'nearest' });
+    const rect = node.getBoundingClientRect();
+    return { x: ${farEdge} ? rect.right - 5 : rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  await command('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+}
+let approveDialog = false;
+let dialogs = 0;
+listeners.set('Page.javascriptDialogOpening', async ({ type, message }) => {
+  assert.equal(type, 'confirm');
+  assert.ok(message.includes('删除 1 条'));
+  dialogs += 1;
+  await command('Page.handleJavaScriptDialog', { accept: approveDialog });
+});
 const setMode = (mode) => evaluate(`(() => {
   const field = ${panel}.querySelector('[data-key="mode"]');
   field.value = ${JSON.stringify(mode)};
@@ -182,7 +233,7 @@ try {
   await command('Page.enable');
   await command('Fetch.enable', { patterns: [
     { urlPattern: 'https://www.bilibili.com/*' }, { urlPattern: 'https://api.bilibili.com/*' },
-    { urlPattern: 'https://i0.hdslb.com/*' },
+    { urlPattern: 'https://i0.hdslb.com/*' }, { urlPattern: 'https://space.bilibili.com/*' },
   ] });
   await command('Page.navigate', { url: origin + anchor });
   await until(`${totals}?.includes("全量 25 条")`);
@@ -229,6 +280,20 @@ try {
   console.log('PASS A05 synthetic next outside native window, full navigation and random exhaustion');
 
   await setMode('sequence');
+  const fromCard = cardSelector(id(1));
+  const uploader = await evaluate(`${panel}.querySelector('${fromCard} a.card-action').href`);
+  assert.equal(uploader, 'https://space.bilibili.com/1001');
+  assert.equal(await evaluate(`${panel}.querySelector('${fromCard} a.card-action').target`), '_blank');
+  await command('Browser.grantPermissions', {
+    permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin,
+  }, null);
+  const beforeCopy = await evaluate('site.bvid');
+  await trustedClick(`${fromCard} .copy-bvid`);
+  await until(`${status}.includes("BV 号已复制")`);
+  assert.equal(await evaluate('navigator.clipboard.readText()'), id(1));
+  assert.equal(await evaluate('site.bvid'), beforeCopy);
+  await trustedClick(fromCard, true);
+  await until(`site.bvid === "${id(1)}"`);
   if (process.env.BWLO_SCREENSHOT === '1') {
     await command('Emulation.setDeviceMetricsOverride', {
       width: 450, height: 620, deviceScaleFactor: 1, mobile: false,
@@ -236,25 +301,59 @@ try {
     const shot = await command('Page.captureScreenshot', { format: 'png' });
     await writeFile('dist/sidebar-synthetic-preview.png', Buffer.from(shot.data, 'base64'));
   }
+  await evaluate(`for (const field of ${panel}.querySelectorAll('.card-settings input')) {
+    field.checked = false; field.dispatchEvent(new Event('change'));
+  }`);
+  assert.equal(await evaluate(`${panel}.querySelectorAll('.copy-bvid, a.card-action').length`), 0);
+  console.log('PASS clickable card body, profile link, real clipboard write, and action toggles');
 
   await setTitle('视频 2');
   await until(`${status}.includes("增强队列已启用")`);
-  items = items.slice(0, 24);
-  await evaluate(`site.listTotal = 24;
-    site.validResourceList = site.validResourceList.slice(0, 24);
-    site.$broadcastWatchlater({ action: "delete" });
-    site.switchVideo({ bvid: site.bvid });`);
+  const mediaBeforeDelete = mediaRequests;
+  const last = `button[data-bwlo-delete="${id(24)}"]`;
+  await evaluate(`${panel}.querySelector('${last}').click()`);
+  assert.equal(dialogs, 0);
+  await trustedClick(last);
+  assert.equal(dialogs, 1);
+  assert.equal(deleteRequests, 0);
+  approveDialog = true;
+  refuseDelete = true;
+  await trustedClick(last);
+  await until(`${status}.includes("删除失败")`);
+  assert.equal(deleteRequests, 1);
+  assert.equal(await evaluate('site.listTotal'), 25);
+  assert.equal(await evaluate(`${totals}.includes("全量 25 条")`), true);
+  refuseDelete = false;
+  await evaluate('site.validResourceList = site.validResourceList.slice(0, 20)');
+  await trustedClick(last);
   await until(`${totals}.includes("全量 24 条")`);
+  assert.equal(await evaluate('site.listTotal'), 24);
+  assert.equal(await evaluate(`Boolean(${panel}.querySelector('${last}'))`), false);
+  assert.equal(mediaRequests, mediaBeforeDelete);
+  await wait(1050);
+  assert.equal(mediaRequests, mediaBeforeDelete + 1);
+
+  const removed = items.at(-1);
+  items = items.slice(0, 23);
+  await evaluate(`site.setListTotal(23);
+    site.$broadcastWatchlater({ action: "delete", video: { aid: ${removed.arc_info.aid} } });`);
+  await until(`${totals}.includes("全量 23 条")`);
+  assert.equal(mediaRequests, mediaBeforeDelete + 1);
+  await trustedClick(`button[data-bwlo-delete="${id(19)}"]`);
+  await until(`${totals}.includes("全量 22 条")`);
+  assert.equal(await evaluate('site.listTotal'), 22);
+  assert.equal(await evaluate(`site.resourceList.some(({ bvid }) => bvid === "${id(19)}")`), false);
+  console.log('PASS confirmed card delete, cancel/failure safety, native totals and immediate bidirectional sync');
   await click('toggle');
   await until(`${panel}.querySelector(".controls").hidden`);
   assert.equal(await evaluate('site.getPrevAndNextVideo === original'), true);
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#playlist-video-action-list-body")).display'), 'block');
   await click('toggle');
-  await until(`${totals}.includes("全量 24 条")`);
+  await until(`${totals}.includes("全量 22 条")`);
   await command('Page.navigate', { url: origin + anchor + '?reload=1' });
   await until(`${panel}?.querySelector('[data-key="title"]').value === "视频 2"`);
   uid = 9002;
-  await click('refresh');
+  await evaluate('site.changeAccount(9002)');
   await until(`${status}?.includes("使用原生队列")`);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');
   console.log('PASS A06/A07 synthetic native mutation, disable/enable, settings reload and account isolation');

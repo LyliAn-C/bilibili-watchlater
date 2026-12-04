@@ -30,8 +30,10 @@ export function videoUrl(video) {
   return url.href;
 }
 
-function card(video, current, play) {
+function card(video, view, actions) {
+  const { current, settings, canDelete } = view;
   const row = element('li', 'result');
+  if (video.playable) row.classList.add('playable');
   if (video.bvid && video.bvid === current) row.setAttribute('aria-current', 'true');
   if (video.coverUrl) {
     const cover = element('img', 'cover');
@@ -48,18 +50,52 @@ function card(video, current, play) {
     title.href = videoUrl(video);
     title.addEventListener('click', (event) => {
       if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (play(video)) event.preventDefault();
+      if (actions.play(video)) event.preventDefault();
     });
   }
-  const meta = [video.uploaderName || 'UP 主未知', duration(video.durationSec)];
+  const byline = element('div', 'meta');
+  const canLink = settings.uploaderLink && video.uploaderUid;
+  const uploader = element(canLink ? 'a' : 'span', canLink ? 'card-action' : '',
+    video.uploaderName || 'UP 主未知');
+  if (canLink) {
+    uploader.href = `https://space.bilibili.com/${video.uploaderUid}`;
+    uploader.target = '_blank';
+    uploader.rel = 'noopener noreferrer';
+  }
+  byline.append(uploader);
+  const meta = [duration(video.durationSec)];
   if (video.bvid && video.bvid === current) meta.push('正在播放');
   else if (!video.playable) meta.push('请在原生列表查看');
-  info.append(title, element('div', 'meta', meta.join(' · ')));
-  const dates = [video.bvid, video.uploaderUid && `UID ${video.uploaderUid}`,
+  byline.append(' · ' + meta.join(' · '));
+  info.append(title, byline);
+  const details = element('div', 'meta details');
+  if (video.bvid && settings.copyBvid) {
+    const copy = element('button', 'card-action copy-bvid', video.bvid);
+    copy.type = 'button';
+    copy.setAttribute('aria-label', `复制 ${video.bvid}`);
+    copy.title = '复制 BV 号';
+    copy.addEventListener('click', () => actions.copy(video.bvid));
+    details.append(copy);
+  } else if (video.bvid) {
+    details.append(video.bvid);
+  }
+  const dates = [video.uploaderUid && `UID ${video.uploaderUid}`,
     video.publishedAt && `发布 ${when.format(video.publishedAt * 1000)}`,
     video.addedAt && `加入 ${when.format(video.addedAt * 1000)}`].filter(Boolean);
-  info.append(element('div', 'meta details', dates.join(' · ')));
+  if (dates.length) details.append((video.bvid ? ' · ' : '') + dates.join(' · '));
+  info.append(details);
   row.append(info);
+  if (video.bvid && video.aid) {
+    const remove = element('button', 'card-action remove-video', '删除');
+    remove.type = 'button';
+    remove.disabled = !canDelete;
+    remove.dataset.bwloDelete = video.bvid;
+    remove.dataset.aid = video.aid;
+    if (video.nativeIndex !== null) remove.dataset.index = String(video.nativeIndex);
+    remove.setAttribute('aria-label', `从稍后再看删除 ${video.title}`);
+    remove.title = canDelete ? '从稍后再看删除' : '当前原生模式或列表状态暂不可删除';
+    row.append(remove);
+  }
   return row;
 }
 
@@ -113,6 +149,11 @@ export class Sidebar {
           <button type="button" data-action="reset">重置条件</button>
           <button type="button" data-action="native">查看原生列表</button>
         </div>
+        <details class="card-settings">
+          <summary>卡片设置</summary>
+          <label><input type="checkbox" data-key="uploaderLink"> 点击 UP 主打开主页</label>
+          <label><input type="checkbox" data-key="copyBvid"> 点击 BV 号复制</label>
+        </details>
         <div class="totals" aria-live="polite"></div>
         <div class="empty" hidden>没有匹配的视频。<button type="button" data-action="reset">清除条件</button></div>
         <ol class="results" aria-label="筛选结果" tabindex="0"></ol>
@@ -128,8 +169,8 @@ export class Sidebar {
     });
     this.$('.uploader-query').addEventListener('input', () => this.renderUploaders());
     this.root.querySelectorAll('[data-key]').forEach((field) => {
-      field.addEventListener(field.tagName === 'INPUT' ? 'input' : 'change', () => {
-        actions.update(field.dataset.key, field.value);
+      field.addEventListener(field.type === 'search' ? 'input' : 'change', () => {
+        actions.update(field.dataset.key, field.type === 'checkbox' ? field.checked : field.value);
       });
     });
     this.$('.uploader-list').addEventListener('change', ({ target }) => {
@@ -170,9 +211,9 @@ export class Sidebar {
 
   renderRows(start = 0) {
     const results = this.$('.results');
-    const { filtered, current } = this.view;
+    const { filtered } = this.view;
     const fragment = document.createDocumentFragment();
-    for (const video of filtered.slice(start, this.limit)) fragment.append(card(video, current, this.actions.play));
+    for (const video of filtered.slice(start, this.limit)) fragment.append(card(video, this.view, this.actions));
     if (start) results.append(fragment);
     else results.replaceChildren(fragment);
     this.$('.more').hidden = this.limit >= filtered.length;
@@ -191,7 +232,8 @@ export class Sidebar {
     if (!settings.enabled || !snapshot) return;
     this.root.querySelectorAll('[data-key]').forEach((field) => {
       const value = settings[field.dataset.key];
-      if (field.value !== value) field.value = value;
+      if (field.type === 'checkbox') field.checked = value;
+      else if (field.value !== value) field.value = value;
     });
     this.$('[data-action="native"]').textContent = nativeVisible ? '收起原生列表' : '原生列表与删除';
     if (previous?.videos !== view.videos || previous.settings.uploaderIds !== settings.uploaderIds ||
@@ -204,10 +246,14 @@ export class Sidebar {
     }
     this.$('.empty').hidden = view.filtered.length !== 0;
     if (previous?.filtered !== view.filtered) {
-      this.limit = batchSize;
-      this.$('.results').scrollTop = 0;
+      const results = this.$('.results');
+      const preserve = previous?.snapshot !== snapshot;
+      if (!preserve) this.limit = batchSize;
+      const scroll = preserve ? results.scrollTop : 0;
       this.renderRows();
-    } else if (previous?.current !== view.current) {
+      results.scrollTop = scroll;
+    } else if (previous?.current !== view.current || previous.canDelete !== view.canDelete ||
+        previous.settings.uploaderLink !== settings.uploaderLink || previous.settings.copyBvid !== settings.copyBvid) {
       this.renderRows();
     }
   }

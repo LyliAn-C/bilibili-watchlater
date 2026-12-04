@@ -7,6 +7,8 @@ export const defaults = Object.freeze({
   sort: 'addedAt',
   direction: 'desc',
   mode: 'sequence',
+  uploaderLink: true,
+  copyBvid: true,
 });
 
 export const durationRanges = Object.freeze({
@@ -32,6 +34,8 @@ export function settingsFrom(value) {
     sort: ['addedAt', 'publishedAt', 'durationSec'].includes(input.sort) ? input.sort : 'addedAt',
     direction: input.direction === 'asc' ? 'asc' : 'desc',
     mode: input.mode === 'random' ? 'random' : 'sequence',
+    uploaderLink: input.uploaderLink !== false,
+    copyBvid: input.copyBvid !== false,
   };
 }
 
