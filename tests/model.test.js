@@ -216,7 +216,7 @@ test('A07 validates UID and persisted fields', () => {
     enabled: false, uploaderIds: ['8'], uploaderSort: 'count', title: '', duration: 'all',
     sort: 'addedAt', direction: 'desc', mode: 'sequence', uploaderLink: true, copyBvid: true,
     showUploaderUid: true, showBvid: true,
-    showAddedDate: true, showPublishedDate: true,
+    showAddedDate: true, showPublishedDate: true, confirmDelete: true,
   });
   assert.equal(settingsFrom({ uploaderLink: false }).uploaderLink, false);
   assert.equal(settingsFrom({ copyBvid: false }).copyBvid, false);
@@ -229,6 +229,10 @@ test('A07 validates UID and persisted fields', () => {
   assert.equal(hiddenIds.showBvid, false);
   assert.equal(hiddenIds.copyBvid, true);
   assert.equal(hasCustomQueue(hiddenIds), false);
+  const directDelete = settingsFrom({ confirmDelete: false });
+  assert.equal(directDelete.confirmDelete, false);
+  assert.equal(hasCustomQueue(directDelete), false);
+  assert.equal(settingsFrom({ confirmDelete: 0 }).confirmDelete, true);
 });
 
 test('A05 shuffle visits only matches once across document reloads and terminates', () => {

@@ -314,9 +314,13 @@ try {
   assert.equal(await evaluate(`${menu}.open`), false);
   assert.equal(await evaluate(`${panel}.querySelectorAll('.filters > .uploaders, .filters > [data-key="title"]').length`), 2);
   assert.equal(await evaluate(`${menu}.querySelectorAll('details').length`), 0);
-  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 12);
+  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 13);
   await trustedClick('.more-settings > summary');
   await until(`${menu}.open`);
+  assert.equal(await evaluate(`${menu}.querySelector('[data-key="confirmDelete"]').checked`), true);
+  const currentRow = `${panel}.querySelector('.result[aria-current="true"]')`;
+  assert.equal(await evaluate(`getComputedStyle(${currentRow}.querySelector('.result-title')).fontSize`), '14px');
+  assert.equal(await evaluate(`getComputedStyle(${currentRow}).backgroundColor`), 'rgb(215, 239, 251)');
   assert.equal(await evaluate(panelHeight), baseHeight);
   assert.ok(await evaluate(viewportHeight) < baseResultsHeight);
   const originalList = 'getComputedStyle(document.querySelector("#playlist-video-action-list-body")).display';
@@ -408,6 +412,13 @@ try {
   await until(fitsViewport);
   assert.equal(await evaluate('scrollY'), 120);
   assert.ok(Math.abs(await evaluate(panelHeight) - beforeScroll.height - 30) <= 1);
+  const beforeExternalShift = await evaluate(`({ height: ${panelHeight}, results: ${viewportHeight} })`);
+  await evaluate(`document.querySelector('#fixture-inset').style.height = '666px'; window.scrollTo(0, 680);`);
+  await until('scrollY === 680');
+  await evaluate(`window.dispatchEvent(new Event('resize'))`);
+  await waitForLayout();
+  assert.deepEqual(await evaluate(`({ height: ${panelHeight}, results: ${viewportHeight} })`), beforeExternalShift);
+  await evaluate(`document.querySelector('#fixture-inset').style.height = '106px';`);
   await evaluate('window.scrollTo(0, 0)');
   await until('scrollY === 0');
   await evaluate('document.querySelector("#fixture-scroll-tail").remove()');
@@ -415,7 +426,7 @@ try {
   await command('Emulation.clearDeviceMetricsOverride');
   await until(fitsViewport);
   assert.equal(await evaluate(panelHeight), baseHeight);
-  console.log('PASS sidebar keeps its height on page scroll at 125% scaling and fits resized windows');
+  console.log('PASS sidebar keeps its height on page scroll and external layout shifts at 125% scaling');
 
   await setTitle('视频 3');
   await until(`${status}.includes("增强队列已启用")`);
@@ -630,6 +641,23 @@ try {
   assert.equal(await evaluate(panelHeight), longListHeight);
   console.log('PASS complete fields skip the supplementary read and all results remain reachable');
 
+  await setTitle('视频');
+  await evaluate(`site.switchVideo({ bvid: "${id(82)}" }); window.scrollTo(0, 0);`);
+  await until(`${rows} === 40`);
+  const beforeJump = await evaluate('({ scrollY, switchCount })');
+  await trustedClick('.jump-current');
+  await until(`${rows} === 85 && ${currentRow} && ${viewport}.scrollTop > 0`);
+  assert.equal(await evaluate(`${currentRow}.querySelector('.remove-video').dataset.bwloDelete`), id(82));
+  assert.ok(await evaluate(`${currentRow}.getBoundingClientRect().top >= ${viewport}.getBoundingClientRect().top - 1 &&
+    ${currentRow}.getBoundingClientRect().bottom <= ${viewport}.getBoundingClientRect().bottom + 1`));
+  assert.deepEqual(await evaluate('({ scrollY, switchCount })'), beforeJump);
+  await setTitle('视频 1');
+  await trustedClick('.jump-current');
+  await until(`!${notice}.hidden && ${notice}.textContent === '当前视频不在筛选结果中'`);
+  assert.equal(await evaluate('site.bvid'), id(82));
+  await setTitle('');
+  console.log('PASS current video locator finds a later batch and keeps playback and page scroll intact');
+
   await command('Target.activateTarget', { targetId }, null);
   const { targetInfos } = await command('Target.getTargets', {}, null);
   const worker = targetInfos.find(({ url, type }) =>
@@ -651,6 +679,24 @@ try {
   await until(`location.pathname === "${anchor}"`);
   await until(actionEnabled, workerSession);
   await until(`${totals}?.includes("全量 85 条")`);
+
+  const confirmSetting = '[data-key="confirmDelete"]';
+  await trustedClick('.more-settings > summary');
+  await trustedClick(confirmSetting);
+  const directDelete = `button[data-bwlo-delete="${id(2)}"]`;
+  await until(`${panel}.querySelector('${directDelete}')?.hasAttribute('data-account')`);
+  const beforeDirectDelete = deleteRequests;
+  await evaluate(`${panel}.querySelector('${directDelete}').click()`);
+  assert.equal(deleteRequests, beforeDirectDelete);
+  await trustedClick(directDelete);
+  await until(`${totals}?.includes("全量 84 条")`);
+  assert.equal(deleteRequests, beforeDirectDelete + 1);
+  assert.equal(await evaluate(dialogOpen), false);
+  await command('Page.navigate', { url: origin + anchor + '?direct-delete=1' });
+  await until(`${totals}?.includes("全量 84 条")`);
+  assert.equal(await evaluate(`${panel}.querySelector('${confirmSetting}').checked`), false);
+  console.log('PASS deletion confirmation defaults on, explicit opt-out persists and accepts only trusted clicks');
+
   await command('Page.navigate', { url: outside });
   await until('document.title === "Unrelated site fixture"');
   await until(actionDisabled, workerSession);

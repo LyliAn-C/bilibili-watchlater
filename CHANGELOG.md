@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.14 — 2026-12-05
+
+- Keep the sidebar usable when external layout changes displace its normal page position.
+- Add a per-account deletion confirmation setting that is on by default.
+- Increase title size, strengthen the current-video highlight and add a button to locate the playing video.
+
 ## 1.0.0-rc.13 — 2026-12-04
 
 - Request supplementary Watch Later metadata only when the paginated list leaves required display or sorting fields missing. Preserve the existing fallback for missing metadata.

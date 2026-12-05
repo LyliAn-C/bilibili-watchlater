@@ -228,12 +228,14 @@
     if (!event.isTrusted || deleting || !supportedRoute()) return;
     const [button] = event.composedPath();
     const root = button?.getRootNode?.();
-    if (!button?.matches?.('button[data-bwlo-confirm-delete]:enabled') ||
-        !button.closest('dialog')?.open ||
-        !root?.host?.matches('.bwlo-sidebar') || root.host.parentElement !== document.querySelector(sidebarSelector)) return;
+    if (!root?.host?.matches('.bwlo-sidebar') || root.host.parentElement !== document.querySelector(sidebarSelector)) return;
+    const confirmedButton = button.matches?.('button[data-bwlo-confirm-delete]:enabled') && button.closest('dialog')?.open;
+    const directButton = button.matches?.('button.remove-video[data-bwlo-delete][data-account][aria-disabled="false"]:enabled');
+    if (!confirmedButton && !directButton) return;
     event.preventDefault();
     const vm = native;
-    const { bwloConfirmDelete: bvid, aid, index, account } = button.dataset;
+    const { bwloConfirmDelete, bwloDelete, aid, index, account } = button.dataset;
+    const bvid = confirmedButton ? bwloConfirmDelete : bwloDelete;
     const status = (value) => send('delete-status', { status: value });
     const sameAccount = () => native === vm && state(vm).account === account;
     if (pending) return status('busy');

@@ -66,11 +66,11 @@ button:not(:disabled):hover, summary:hover, a:hover { color: #007da5; }
 .results { margin: 0; padding: 0; list-style: none; }
 .result-sentinel { height: 1px; }
 .result { position: relative; display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-bottom: 1px solid #eff1f3; }
-.result.playable:hover { background: #f2f9fc; }
-.result[aria-current="true"] { background: #e9f8ff; }
+.result.playable:not([aria-current="true"]):hover { background: #f2f9fc; }
+.result[aria-current="true"] { background: #d7effb; box-shadow: inset 3px 0 #4a9fcf; }
 .cover { flex: 0 0 auto; width: 62px; aspect-ratio: 16 / 10; border-radius: 4px; object-fit: cover; }
 .result-info { min-width: 0; overflow-wrap: anywhere; }
-.result-title { font-weight: 600; color: inherit; text-decoration: none; }
+.result-title { font-size: 14px; line-height: 1.4; font-weight: 600; color: inherit; text-decoration: none; }
 .result-title[href]::after { position: absolute; inset: 0; content: ""; }
 .card-action { position: relative; z-index: 1; color: #007da5; }
 .copy-bvid { padding: 0; border: 0; font-size: inherit; background: transparent; }

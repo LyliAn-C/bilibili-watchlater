@@ -13,10 +13,11 @@ export const defaults = Object.freeze({
   showBvid: true,
   showAddedDate: true,
   showPublishedDate: true,
+  confirmDelete: true,
 });
 
 export const cardSettingKeys = Object.freeze([
-  'uploaderLink', 'copyBvid', 'showUploaderUid', 'showBvid', 'showAddedDate', 'showPublishedDate',
+  'uploaderLink', 'copyBvid', 'showUploaderUid', 'showBvid', 'showAddedDate', 'showPublishedDate', 'confirmDelete',
 ]);
 
 export const durationRanges = Object.freeze({
@@ -48,6 +49,7 @@ export function settingsFrom(value) {
     showBvid: input.showBvid !== false,
     showAddedDate: input.showAddedDate !== false,
     showPublishedDate: input.showPublishedDate !== false,
+    confirmDelete: input.confirmDelete !== false,
   };
 }
 

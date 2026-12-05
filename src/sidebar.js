@@ -2,7 +2,7 @@ import { cardSettingKeys, groupUploaders, summarize } from './model.js';
 
 const batchSize = 40;
 const viewportBottomGap = 28;
-const minimumPanelHeight = 200;
+const preferredPanelMinimum = 360;
 const when = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 
 function duration(seconds) {
@@ -30,6 +30,13 @@ export function videoUrl(video) {
   url.searchParams.set('oid', video.aid);
   url.searchParams.set('bvid', video.bvid);
   return url.href;
+}
+
+function setDeleteTarget(button, video, account) {
+  button.dataset.aid = video.aid;
+  button.dataset.account = account;
+  if (video.nativeIndex !== null) button.dataset.index = String(video.nativeIndex);
+  else delete button.dataset.index;
 }
 
 function card(video, view, actions) {
@@ -92,10 +99,11 @@ function card(video, view, actions) {
     remove.type = 'button';
     remove.setAttribute('aria-disabled', String(!canDelete));
     remove.dataset.bwloDelete = video.bvid;
+    if (canDelete && !settings.confirmDelete) setDeleteTarget(remove, video, view.account);
     remove.setAttribute('aria-label', `从稍后再看删除 ${video.title}`);
     remove.title = canDelete ? '从稍后再看删除' : '当前原生模式或列表状态暂不可删除';
     remove.addEventListener('click', (event) => {
-      if (event.isTrusted) actions.remove(video);
+      if (event.isTrusted && !event.defaultPrevented) actions.remove(video);
     });
     row.append(remove);
   }
@@ -116,6 +124,7 @@ export class Sidebar {
     section.innerHTML = `
       <header>
         <strong>筛选与队列</strong>
+        <button type="button" class="jump-current" disabled>当前播放</button>
         <button type="button" data-action="refresh">刷新</button>
         <button type="button" data-action="toggle">关闭增强</button>
       </header>
@@ -164,6 +173,7 @@ export class Sidebar {
                 <label><input type="checkbox" data-key="showBvid"> 显示 BV 号</label>
                 <label><input type="checkbox" data-key="showAddedDate"> 显示加入日期</label>
                 <label><input type="checkbox" data-key="showPublishedDate"> 显示发布日期</label>
+                <label title="关闭后，点删除会立即将该视频移出稍后再看。"><input type="checkbox" data-key="confirmDelete"> 删除前二次确认</label>
               </div>
             </div>
           </details>
@@ -186,6 +196,7 @@ export class Sidebar {
       </dialog>`;
     this.root.append(style, section);
     this.$ = (selector) => this.root.querySelector(selector);
+    this.$('.jump-current').addEventListener('click', () => this.jumpToCurrent());
     const dialog = this.$('dialog');
     dialog.addEventListener('close', () => {
       if (!dialog.open) this.$('.confirm-delete').removeAttribute('data-account');
@@ -229,16 +240,24 @@ export class Sidebar {
     window.visualViewport?.addEventListener('resize', scheduleFit, options);
     this.layoutObserver = new ResizeObserver(scheduleFit);
     this.layoutObserver.observe(container.parentElement ?? container);
+    this.layoutObserver.observe(container);
     this.fitViewport();
   }
 
   fitViewport() {
     const section = this.$('section');
-    const viewportHeight = window.visualViewport?.height ?? document.documentElement.clientHeight;
-    // Measure the normal page position, so scrolling cannot add room to the sidebar.
-    const panelTop = Math.max(0, section.getBoundingClientRect().top + window.scrollY);
+    const viewport = window.visualViewport;
+    const viewportHeight = viewport?.height ?? document.documentElement.clientHeight;
+    const bounds = section.getBoundingClientRect();
+    if (!bounds.width || !viewportHeight) return;
     const available = Math.max(0, viewportHeight - viewportBottomGap);
-    const height = Math.floor(Math.min(available, Math.max(minimumPanelHeight, available - panelTop)));
+    const minimum = Math.min(preferredPanelMinimum, available * 0.6);
+    const documentTop = Math.max(0, bounds.top + window.scrollY);
+    // Keep the last usable page position across external layout shifts.
+    const visibleTop = Math.max(0, bounds.top - (viewport?.offsetTop ?? 0));
+    const panelTop = available - documentTop >= minimum ? documentTop : this.panelTop ?? visibleTop;
+    this.panelTop = panelTop;
+    const height = Math.floor(Math.max(minimum, available - panelTop));
     const value = `${height}px`;
     if (section.style.getPropertyValue('--panel-height') !== value) {
       section.style.setProperty('--panel-height', value);
@@ -286,18 +305,29 @@ export class Sidebar {
   }
 
   confirmDelete(video) {
-    if (!this.view.canDelete) return this.actions.removeUnavailable();
+    if (!this.view.canDelete || !this.view.settings.confirmDelete) return this.actions.removeUnavailable();
     const dialog = this.$('dialog');
     if (dialog.open) return;
     const button = this.$('.confirm-delete');
     button.dataset.bwloConfirmDelete = video.bvid;
-    button.dataset.aid = video.aid;
-    button.dataset.account = this.view.account;
-    if (video.nativeIndex !== null) button.dataset.index = String(video.nativeIndex);
-    else delete button.dataset.index;
+    setDeleteTarget(button, video, this.view.account);
     this.$('.remove-summary').textContent = `${video.title}（${video.bvid}）`;
     this.$('.remove-effect').textContent = '只有删除正在播放的视频才会切换。重新添加时，原加入时间和位置可能改变。';
     dialog.showModal();
+  }
+
+  jumpToCurrent() {
+    const { filtered, current } = this.view;
+    const index = filtered.findIndex((video) => video.bvid === current);
+    if (index < 0) return this.toast('当前视频不在筛选结果中');
+    if (index >= this.limit) {
+      const start = this.limit;
+      this.limit = Math.ceil((index + 1) / batchSize) * batchSize;
+      this.renderRows(start);
+    }
+    const viewport = this.$('.results-viewport');
+    const row = this.$('.results').children[index];
+    viewport.scrollTop += row.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
   }
 
   toast(message) {
@@ -318,6 +348,7 @@ export class Sidebar {
     this.$('.status').textContent = status;
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';
     this.$('[data-action="refresh"]').disabled = !settings.enabled || view.loading;
+    this.$('.jump-current').disabled = !settings.enabled || !snapshot || !view.current;
     this.$('.controls').hidden = !settings.enabled || !snapshot;
     this.host.classList.toggle('bwlo-hide-native', Boolean(snapshot && settings.enabled && !nativeVisible));
     if (!settings.enabled || !snapshot) return;
