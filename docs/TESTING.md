@@ -4,6 +4,7 @@
 
 - 使用 RC15 版本号和发布元数据重新构建，Chrome ZIP 文件清单校验通过。16 项单元测试、脚本与扩展各 17 组隔离 Chrome 回归通过。油猴存储使用模拟接口。
 - Chrome 权限仍为 `storage`。油猴仅声明 `GM_getValue` 和 `GM_setValue`，匹配两个稍后再看播放入口，没有外部脚本依赖。Firefox 检查针对下述移植候选构建。
+- [GitHub RC15](https://github.com/LyliAn-C/bilibili-watchlater/releases/tag/v1.0.0-rc.15) 两个附件已回下载并验证 GitHub 提供的 SHA-256。脚本与本地构建逐字节一致，ZIP 成员清单及各文件文本与本地测试版本一致（统一换行后比较）。
 
 ## 2026-12-14 · 油猴版与 Chrome 扩展对照
 

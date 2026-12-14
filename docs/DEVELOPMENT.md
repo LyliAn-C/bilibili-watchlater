@@ -19,7 +19,7 @@
 
 仓库仅跟踪 `dist` 中的 `bilibili-watchlater-organizer.user.js`，为 README 提供直接安装链接。改动源码或版本后重新构建并一同提交。ZIP、浏览器配置、测试预览和本地说明不进入 Git。
 
-RC15 发布任务从 `v1.0.0-rc.15` 构建并核对完整提交号，验证脚本与源码一致后创建 Release。触发入口为一次性的 `publish-rc15` 标签，或由维护者在主分支的 Actions 页面手动运行。任务仅能按既定版本创建发布，不覆盖现有 Release。
+RC15 使用一次性任务从 `v1.0.0-rc.15` 构建，核对完整提交号和脚本后生成 Release。[发布记录](https://github.com/LyliAn-C/bilibili-watchlater/actions/runs/49243079896) 对应触发标签 `publish-rc15`。发布后已从主分支移除任务，后续版本不会自动发布。
 
 运行 `node scripts/build-userscript.js` 生成 `dist/bilibili-watchlater-organizer.user.js`。版本和匹配规则取自 manifest。打包器检查具名导入和脚本语法，将共用模块、页面桥接和两份 CSS 放入一个闭包，无需远程依赖。扩展的打包清单不含油猴入口。
 
