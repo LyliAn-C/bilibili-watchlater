@@ -4,6 +4,8 @@
 
 Chrome 和油猴版共用浅色、深色及浏览器自动模式。「更多设置 → 外观」支持分主题调整及恢复配色。操作指引按维护者确认的网页版收藏菜单绘制，使用虚构缩略图。发布说明见 [RC16](releases/rc16.md)。
 
+[GitHub RC16](https://github.com/LyliAn-C/bilibili-watchlater/releases/tag/v1.0.0-rc.16) 已发布。Greasy Fork 待作者通过登录验证后在脚本 610814 更新版本并添加同一张指引图。
+
 ## 2026-12-14 · 1.0.0-rc.15
 
 [RC15 已在 GitHub 发布](https://github.com/LyliAn-C/bilibili-watchlater/releases/tag/v1.0.0-rc.15)，提供 Chrome ZIP 与油猴单文件。保留 RC14 的标签和附件。已回下载并核对两个安装文件。维护者已将油猴版发布到 [Greasy Fork（脚本 610814）](https://greasyfork.org/zh-CN/scripts/610814-bilibili-%E7%A8%8D%E5%90%8E%E5%86%8D%E7%9C%8B%E5%A2%9E%E5%BC%BA)，README 保留 GitHub 备用下载。
