@@ -2,7 +2,7 @@
 
 ## 2026-12-14 · 1.0.0-rc.15
 
-[RC15 已在 GitHub 发布](https://github.com/LyliAn-C/bilibili-watchlater/releases/tag/v1.0.0-rc.15)，提供 Chrome ZIP 与油猴单文件。保留 RC14 的标签和附件。已回下载并核对两个安装文件。Greasy Fork 待维护者登录提交，平台页面上线前不标注为已上架。
+[RC15 已在 GitHub 发布](https://github.com/LyliAn-C/bilibili-watchlater/releases/tag/v1.0.0-rc.15)，提供 Chrome ZIP 与油猴单文件。保留 RC14 的标签和附件。已回下载并核对两个安装文件。维护者已将油猴版发布到 [Greasy Fork（脚本 610814）](https://greasyfork.org/zh-CN/scripts/610814-bilibili-%E7%A8%8D%E5%90%8E%E5%86%8D%E7%9C%8B%E5%A2%9E%E5%BC%BA)，README 保留 GitHub 备用下载。
 
 ## 2026-12-14 · Tampermonkey 本地候选版
 

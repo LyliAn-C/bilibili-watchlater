@@ -4,7 +4,7 @@
 
 | 你的浏览器 | 安装方式 |
 | --- | --- |
-| Firefox 或已装油猴的 Chrome | [安装油猴脚本](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js) |
+| Firefox 或已装油猴的 Chrome | [从 Greasy Fork 安装](https://greasyfork.org/zh-CN/scripts/610814-bilibili-%E7%A8%8D%E5%90%8E%E5%86%8D%E7%9C%8B%E5%A2%9E%E5%BC%BA) · [GitHub 备用下载](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js) |
 | Chrome 116 及以上 | [下载 Chrome 扩展 ZIP](https://github.com/LyliAn-C/bilibili-watchlater/releases/download/v1.0.0-rc.15/bilibili-watchlater-organizer-1.0.0-rc.15.zip) |
 
 **两个版本选一个就好。** 切换前先停用旧版再刷新页面。两边的筛选条件和卡片设置各自保存。[RC15 更新说明](docs/releases/rc15.md) · [反馈问题](https://github.com/LyliAn-C/bilibili-watchlater/issues)
@@ -12,8 +12,8 @@
 ## 油猴脚本（Firefox / Chrome）
 
 1. 安装 [Tampermonkey](https://www.tampermonkey.net/)。如果已经装了这个项目的 Chrome 扩展，先把它停用。
-2. 点上面的**安装油猴脚本**，核对脚本名「Bilibili 稍后再看增强」，在油猴页面确认安装。
-3. 如果浏览器只显示代码或下载了 `.user.js`，复制代码全文，点油猴图标 → **添加新脚本**，全选替换编辑器的默认内容，按 Ctrl+S 保存。手动更新时直接覆盖原脚本。
+2. 打开 [Greasy Fork 上的「Bilibili 稍后再看增强」](https://greasyfork.org/zh-CN/scripts/610814-bilibili-%E7%A8%8D%E5%90%8E%E5%86%8D%E7%9C%8B%E5%A2%9E%E5%BC%BA)，点击**安装此脚本**，在油猴页面确认安装。
+3. 如果 Greasy Fork 打不开，可以用上面的 **GitHub 备用下载**。如果浏览器只显示代码或下载了 `.user.js`，复制代码全文，点油猴图标 → **添加新脚本**，全选替换编辑器的默认内容，按 Ctrl+S 保存。手动更新时直接覆盖原脚本。
 4. 登录 B 站，进入「稍后再看」，清除 B 站的列表筛选，点**播放全部**。已经开着播放页就刷新一下，右侧会出现**筛选与队列**。
 
 Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，点**管理扩展程序**，打开**允许用户脚本**。[查看油猴官方图解](https://www.tampermonkey.net/faq.php?locale=zh&q=Q209)
@@ -45,7 +45,7 @@ Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，
 
 Bilibili Watch Later Organizer adds filters, sorting and playback controls to the Watch Later sidebar. Choose either the Chrome extension or the Tampermonkey script. They keep separate preferences.
 
-For Firefox or Chrome with Tampermonkey, disable the standalone extension, then [install the userscript](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js) and reload the Watch Later playback page. If you see plain text, copy it into a new Tampermonkey script and save.
+For Firefox or Chrome with Tampermonkey, disable the standalone extension, open [Greasy Fork](https://greasyfork.org/zh-CN/scripts/610814-bilibili-%E7%A8%8D%E5%90%8E%E5%86%8D%E7%9C%8B%E5%A2%9E%E5%BC%BA), click **Install this script** (安装此脚本), and confirm in Tampermonkey. Reload the Watch Later playback page. If Greasy Fork is unavailable, use the [GitHub download](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js). If you see plain text, copy it into a new Tampermonkey script and save.
 
 Download the extension ZIP from [Releases](https://github.com/LyliAn-C/bilibili-watchlater/releases) and extract it. In Chrome 116+, open `chrome://extensions`, enable **Developer mode**, and select **Load unpacked**. Choose the folder containing `manifest.json`. On Bilibili, open Watch Later, clear the site's list filters, and choose **Play All**. Refresh the playback page if it's already open.
 
