@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const playbackPath = /^\/(?:list|medialist\/play)\/watchlater\/?$/;
-  if (!playbackPath.test(location.pathname)) return;
+  if (!playbackPath.test(location.pathname) || document.documentElement.hasAttribute('data-bwlo-userscript')) return;
 
   let lastEnabled;
   function reportToolbarScope(force = false) {
@@ -18,5 +18,22 @@
     if (event.persisted) reportToolbarScope(true);
   });
   reportToolbarScope();
-  import(chrome.runtime.getURL('src/controller.js')).then(({ start }) => start());
+  const platform = {
+    async readSettings(key) {
+      const stored = await chrome.storage.local.get(key);
+      return stored[key];
+    },
+    writeSettings(key, settings) {
+      return chrome.storage.local.set({ [key]: settings });
+    },
+    createSidebarStyle() {
+      const style = document.createElement('link');
+      style.rel = 'stylesheet';
+      style.href = chrome.runtime.getURL('src/sidebar.css');
+      return style;
+    },
+  };
+  import(chrome.runtime.getURL('src/controller.js')).then(({ start }) => {
+    if (!document.documentElement.hasAttribute('data-bwlo-userscript')) start(platform);
+  });
 })();

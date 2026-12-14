@@ -6,6 +6,8 @@
   "scripts": {
     "test": "node --test tests/model.test.js",
     "test:chrome": "node scripts/test-chrome.js",
+    "test:userscript": "node scripts/test-chrome.js --userscript",
+    "build:userscript": "node scripts/build-userscript.js",
     "build": "pwsh -NoProfile -File scripts/build.ps1"
   }
 }

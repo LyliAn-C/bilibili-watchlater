@@ -6,7 +6,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { record } from '../tests/fixtures.js';
 
 const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-const extension = resolve(process.argv[2] ?? `dist/unpacked-${manifest.version_name}`);
+const userscriptMode = process.argv[2] === '--userscript';
+const extension = userscriptMode ? null : resolve(process.argv[2] ?? `dist/unpacked-${manifest.version_name}`);
 const chrome = process.env.BWLO_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 await mkdir('tmp', { recursive: true });
 const profile = resolve(await mkdtemp('tmp/chrome-'));
@@ -71,6 +72,7 @@ let deleteRequests = 0;
 let refuseDelete = false;
 let duplicateTail = false;
 const anchor = '/list/watchlater';
+const legacy = '/medialist/play/watchlater';
 const id = (index) => record(index).bvid;
 
 function html(url) {
@@ -177,7 +179,12 @@ function html(url) {
         },
       };
       const original = fake.getPrevAndNextVideo;
-      root.__vue__ = fake;
+      if (location.pathname === '/medialist/play/watchlater') {
+        // Hydration can finish after document-idle without another DOM mutation.
+        setTimeout(() => { root.__vue__ = fake; }, 400);
+      } else {
+        root.__vue__ = fake;
+      }
       window.site = fake;
       window.original = original;
       const player = new EventTarget();
@@ -195,7 +202,7 @@ listeners.set('Fetch.requestPaused', async ({ requestId, request }) => {
   if (url.origin === outside) {
     content = '<!doctype html><title>Unrelated site fixture</title><p>Unrelated page</p>';
     headers.push({ name: 'Content-Type', value: 'text/html; charset=utf-8' });
-  } else if (url.origin === origin && url.pathname === anchor) {
+  } else if (url.origin === origin && [anchor, legacy, anchor + '-other'].includes(url.pathname)) {
     content = html(url);
     headers.push({ name: 'Content-Type', value: 'text/html; charset=utf-8' });
   } else if (url.origin === origin && url.pathname === '/x/v2/history/toview/del') {
@@ -281,13 +288,53 @@ const setMode = (mode) => evaluate(`(() => {
   field.dispatchEvent(new Event("change"));
 })()`);
 
+// Exercise the actual bundle with a small storage stand-in in the disposable
+// fixture profile. Run it twice to catch duplicate listeners and mount races.
+async function installUserscriptFixture() {
+  const script = await readFile('dist/bilibili-watchlater-organizer.user.js', 'utf8');
+  const values = (key) => [...script.matchAll(new RegExp('^// @' + key + ' +(.+)$', 'gm'))].map((match) => match[1]);
+  assert.deepEqual(values('match'), manifest.content_scripts[0].matches);
+  assert.deepEqual(values('grant'), ['GM_getValue', 'GM_setValue']);
+  assert.deepEqual(values('sandbox'), ['raw']);
+  assert.deepEqual(values('version'), [manifest.version]);
+  assert.doesNotMatch(script, /@(?:require|connect|include)\b/);
+  const { identifier } = await command('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.addEventListener('DOMContentLoaded', () => {
+      const GM_getValue = (key, fallback) => JSON.parse(localStorage.getItem(key)) ?? fallback;
+      const GM_setValue = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+      function run() {
+        ${script}
+      }
+      run();
+      run();
+    }, { once: true });`,
+  });
+  return identifier;
+}
+
+async function toolbarCheck(extensionId, targetId) {
+  await command('Target.activateTarget', { targetId }, null);
+  const { targetInfos } = await command('Target.getTargets', {}, null);
+  const worker = targetInfos.find(({ url, type }) =>
+    type === 'service_worker' && url === `chrome-extension://${extensionId}/src/action.js`);
+  assert.ok(worker, 'Expected the action service worker to be active');
+  const { sessionId: workerSession } = await command('Target.attachToTarget', {
+    targetId: worker.targetId, flatten: true,
+  }, null);
+  const tabId = await evaluate(
+    'chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => tab?.id)', workerSession);
+  assert.ok(Number.isInteger(tabId));
+  return (enabled) => until(`chrome.action.isEnabled(${tabId}).then(value => value === ${enabled})`, workerSession);
+}
+
 try {
   const version = await command('Browser.getVersion');
-  const { id: extensionId } = await command('Extensions.loadUnpacked', { path: extension });
-  assert.ok(extensionId);
+  const extensionId = userscriptMode ? null : (await command('Extensions.loadUnpacked', { path: extension })).id;
+  if (!userscriptMode) assert.ok(extensionId);
   const { targetId } = await command('Target.createTarget', { url: 'about:blank' });
   ({ sessionId } = await command('Target.attachToTarget', { targetId, flatten: true }));
   await command('Page.enable');
+  const scriptId = userscriptMode ? await installUserscriptFixture() : null;
   await command('Fetch.enable', { patterns: [
     { urlPattern: 'https://www.bilibili.com/*' }, { urlPattern: 'https://api.bilibili.com/*' },
     { urlPattern: 'https://i0.hdslb.com/*' }, { urlPattern: 'https://space.bilibili.com/*' },
@@ -298,7 +345,7 @@ try {
   assert.equal(mediaRequests, 2);
   assert.equal(metadataRequests, 1, 'Missing covers should trigger one supplementary read');
   assert.equal(await evaluate('document.querySelectorAll(".bwlo-sidebar").length'), 1);
-  console.log(`PASS A01/A08/A10 ${version.product}, unpacked load, two-page list, one sidebar`);
+  console.log(`PASS A01/A08/A10 ${version.product}, ${userscriptMode ? 'userscript with mock GM storage' : 'unpacked extension'}, two-page list, one sidebar`);
 
   const menu = `${panel}.querySelector('.more-settings')`;
   const section = `${panel}.querySelector('section')`;
@@ -658,26 +705,14 @@ try {
   await setTitle('');
   console.log('PASS current video locator finds a later batch and keeps playback and page scroll intact');
 
-  await command('Target.activateTarget', { targetId }, null);
-  const { targetInfos } = await command('Target.getTargets', {}, null);
-  const worker = targetInfos.find(({ url, type }) =>
-    type === 'service_worker' && url === `chrome-extension://${extensionId}/src/action.js`);
-  assert.ok(worker, 'Expected the action service worker to be active');
-  const { sessionId: workerSession } = await command('Target.attachToTarget', {
-    targetId: worker.targetId, flatten: true,
-  }, null);
-  const tabId = await evaluate(
-    'chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => tab?.id)', workerSession);
-  assert.ok(Number.isInteger(tabId));
-  const actionEnabled = `chrome.action.isEnabled(${tabId})`;
-  const actionDisabled = `${actionEnabled}.then(enabled => !enabled)`;
-  await until(actionEnabled, workerSession);
+  const checkToolbar = userscriptMode ? null : await toolbarCheck(extensionId, targetId);
+  await checkToolbar?.(true);
   await evaluate('history.pushState({}, "", "/video/synthetic")');
-  await until(actionDisabled, workerSession);
+  await checkToolbar?.(false);
   await until(`!${panel}`);
   await evaluate('history.back()');
   await until(`location.pathname === "${anchor}"`);
-  await until(actionEnabled, workerSession);
+  await checkToolbar?.(true);
   await until(`${totals}?.includes("全量 85 条")`);
 
   const confirmSetting = '[data-key="confirmDelete"]';
@@ -699,12 +734,21 @@ try {
 
   await command('Page.navigate', { url: outside });
   await until('document.title === "Unrelated site fixture"');
-  await until(actionDisabled, workerSession);
+  await checkToolbar?.(false);
   assert.equal(await evaluate('Boolean(document.querySelector(".bwlo-sidebar"))'), false);
   assert.deepEqual(manifest.permissions, ['storage']);
-  console.log('PASS action is enabled only on the playback route and inactive on unrelated sites');
+  console.log('PASS playback route changes and unrelated sites');
 
-  await command('Extensions.uninstall', { id: extensionId }, null);
+  await command('Page.navigate', { url: origin + anchor + '-other' });
+  await until('location.pathname.endsWith("-other") && window.site && document.readyState === "complete"');
+  assert.equal(await evaluate('Boolean(document.querySelector(".bwlo-sidebar"))'), false);
+  await command('Page.navigate', { url: origin + legacy });
+  await until(`${totals}?.includes("全量 84 条")`);
+  assert.equal(await evaluate('document.querySelectorAll(".bwlo-sidebar").length'), 1);
+  console.log('PASS exact path and late native component on legacy route');
+
+  if (userscriptMode) await command('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId });
+  else await command('Extensions.uninstall', { id: extensionId }, null);
   await command('Page.navigate', { url: origin + anchor + '?removed=1' });
   await until('location.search === "?removed=1" && window.site && document.readyState === "complete"');
   assert.equal(await evaluate('Boolean(document.querySelector(".bwlo-sidebar"))'), false);

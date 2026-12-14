@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  if (document.documentElement.hasAttribute('data-bwlo-userscript')) return;
 
   const prefix = 'bwlo:';
   const sidebarSelector = '.action-list-container';

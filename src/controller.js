@@ -34,7 +34,7 @@ function receive(name, callback) {
 
 const settingsKey = (uid) => `settings:v1:${uid}`;
 
-export function start() {
+export function start({ readSettings, writeSettings, createSidebarStyle }) {
   let tabStorage;
   try {
     tabStorage = window.sessionStorage;
@@ -138,10 +138,10 @@ export function start() {
         settings = settingsFrom();
         compute();
         const key = settingsKey(uid);
-        const stored = await chrome.storage.local.get(key);
+        const stored = await readSettings(key);
         signal.throwIfAborted();
         account = uid;
-        settings = settingsFrom(stored[key]);
+        settings = settingsFrom(stored);
       }
       if (!settings.enabled) return;
       const firstPage = await readFirstPage(signal);
@@ -203,7 +203,7 @@ export function start() {
     note = '';
     if (settings.mode !== 'random') random.reset();
     if (account) {
-      chrome.storage.local.set({ [settingsKey(account)]: settings }).catch(() => {
+      writeSettings(settingsKey(account), settings).catch(() => {
         note = '设置保存失败，本页仍可使用。';
         draw();
       });
@@ -286,6 +286,20 @@ export function start() {
     reply('play', { aid: video.aid, bvid: video.bvid, type: video.type });
   }
 
+  // Vue can attach to existing markup without a DOM mutation. Retry only the
+  // local bridge probe during startup, never the list request.
+  let probeTimer;
+  function retryNativeProbe(delay = 300) {
+    clearTimeout(probeTimer);
+    if (native.ready || delay > 4800) return;
+    probeTimer = setTimeout(() => {
+      if (!sidebar?.host.isConnected || !sameRoute() || native.ready) return;
+      lastProbe = Date.now();
+      send('probe');
+      retryNativeProbe(delay * 2);
+    }, delay);
+  }
+
   function mount() {
     const routed = sameRoute();
     if (inRoute && !routed) {
@@ -301,6 +315,7 @@ export function start() {
     const container = routed ? document.querySelector('.action-list-container') : null;
     const header = container?.querySelector(':scope > .action-list-header');
     if (sidebar && (!header || sidebar.container !== container || !sidebar.host.isConnected)) {
+      clearTimeout(probeTimer);
       sidebar.destroy();
       sidebar = null;
     }
@@ -347,13 +362,14 @@ export function start() {
           }
         },
         play: selectVideo,
-      });
+      }, createSidebarStyle());
       draw();
     }
     if (mounted || Date.now() - lastProbe > 2000) {
       lastProbe = Date.now();
       send('probe');
     }
+    if (mounted) retryNativeProbe();
     if (sidebar && !snapshot && !task && account !== native.account && native.account) refresh();
   }
 

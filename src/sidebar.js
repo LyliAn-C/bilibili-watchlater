@@ -111,14 +111,11 @@ function card(video, view, actions) {
 }
 
 export class Sidebar {
-  constructor(container, actions) {
+  constructor(container, actions, style) {
     this.actions = { ...actions, remove: (video) => this.confirmDelete(video) };
     this.container = container;
     this.host = element('div', 'bwlo-sidebar');
     this.root = this.host.attachShadow({ mode: 'open' });
-    const style = element('link');
-    style.rel = 'stylesheet';
-    style.href = chrome.runtime.getURL('src/sidebar.css');
     const section = element('section');
     section.setAttribute('aria-label', '稍后再看增强');
     section.innerHTML = `
