@@ -5,9 +5,15 @@
 | 你的浏览器 | 安装方式 |
 | --- | --- |
 | Firefox 或已装油猴的 Chrome | [从 Greasy Fork 安装](https://greasyfork.org/zh-CN/scripts/610814-bilibili-%E7%A8%8D%E5%90%8E%E5%86%8D%E7%9C%8B%E5%A2%9E%E5%BC%BA) · [GitHub 备用下载](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js) |
-| Chrome 116 及以上 | [下载 Chrome 扩展 ZIP](https://github.com/LyliAn-C/bilibili-watchlater/releases/download/v1.0.0-rc.15/bilibili-watchlater-organizer-1.0.0-rc.15.zip) |
+| Chrome 116 及以上 | [下载 Chrome 扩展 ZIP](https://github.com/LyliAn-C/bilibili-watchlater/releases/download/v1.0.0-rc.16/bilibili-watchlater-organizer-1.0.0-rc.16.zip) |
 
-**两个版本选一个就好。** 切换前先停用旧版再刷新页面。两边的筛选条件和卡片设置各自保存。[RC15 更新说明](docs/releases/rc15.md) · [反馈问题](https://github.com/LyliAn-C/bilibili-watchlater/issues)
+**两个版本选一个就好。** 切换前先停用旧版再刷新页面。两边的筛选条件和卡片设置各自保存。[RC16 更新说明](docs/releases/rc16.md) · [反馈问题](https://github.com/LyliAn-C/bilibili-watchlater/issues)
+
+## 安装后从哪里进入？
+
+登录 B 站，鼠标悬停在右上角的**收藏**，选中左侧第二行**稍后再看**，点击同一菜单右下角的**播放全部**。在播放页右侧找到**筛选与队列**。
+
+![登录 B 站，悬停收藏，选中默认收藏夹下方的稍后再看，点右下角播放全部](docs/images/quick-start.png)
 
 ## 油猴脚本（Firefox / Chrome）
 
@@ -33,6 +39,7 @@ Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，
 
 - 展开**全部 UP 主**可以多选，也可以按名称或 UID 搜索。下面的搜索框只搜视频标题。
 - **更多设置**里可以按时长筛选、切换排序或随机播放，也能自定义卡片信息、打开 B 站原生列表。
+- **更多设置 → 外观**默认跟随浏览器，也可以固定浅色或深色。点色块调整背景、文字和强调色。两套配色分别保存，显示时会自动调整对比度。「恢复配色」只还原当前主题，不会清掉筛选条件。
 - 点卡片切换视频。点**当前播放**可以在筛选结果中找到正在播的那条。点 UP 主名可以打开主页，点 BV 号可以复制，这两项都能单独关闭。
 - 卡片上的**删除**会把视频移出 B 站稍后再看，默认会再确认一次。可以在**更多设置**里关闭确认。只有删到正在播的那条时才会自动切换。
 - 想恢复原来的播放顺序，点**重置条件**。想回到原来的侧栏，点**关闭增强**。
@@ -48,6 +55,8 @@ Bilibili Watch Later Organizer adds filters, sorting and playback controls to th
 For Firefox or Chrome with Tampermonkey, disable the standalone extension, open [Greasy Fork](https://greasyfork.org/zh-CN/scripts/610814-bilibili-%E7%A8%8D%E5%90%8E%E5%86%8D%E7%9C%8B%E5%A2%9E%E5%BC%BA), click **Install this script** (安装此脚本), and confirm in Tampermonkey. Reload the Watch Later playback page. If Greasy Fork is unavailable, use the [GitHub download](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js). If you see plain text, copy it into a new Tampermonkey script and save.
 
 Download the extension ZIP from [Releases](https://github.com/LyliAn-C/bilibili-watchlater/releases) and extract it. In Chrome 116+, open `chrome://extensions`, enable **Developer mode**, and select **Load unpacked**. Choose the folder containing `manifest.json`. On Bilibili, open Watch Later, clear the site's list filters, and choose **Play All**. Refresh the playback page if it's already open.
+
+Hover over Favorites (收藏), select Watch Later (稍后再看) on the left, then click Play All (播放全部) at the bottom right of the same menu. Open **更多设置 → 外观** to follow the browser or choose light or dark mode. Each palette stores its own background, text and accent colors.
 
 Use **更多设置** for sorting, playback and card options. **当前播放** scrolls to the playing video when it is in the results. **删除** removes an item from your Watch Later list and asks for confirmation by default. The extension keeps preferences on your device and holds the list in memory. It does not read credentials or send telemetry.
 

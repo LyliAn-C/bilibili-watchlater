@@ -15,6 +15,10 @@
 | `src/queue.js` | 单个标签页随机顺序和耗尽状态 |
 | `src/content.js`、`src/userscript.js` | 分别提供 Chrome 和 Tampermonkey 的入口、设置读写与侧栏样式 |
 
+## 侧栏外观
+
+`src/theme.js` 校验两组十六进制颜色，通过 sRGB 相对亮度为普通、悬停和当前播放三种背景计算可读前景。基于 [WCAG 对比度说明](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum)。只给 Shadow DOM 内的面板设置颜色变量和 color-scheme。浏览器主题使用 matchMedia 事件，不轮询。选色时预览，确认后写入现有账号设置，不重建播放队列。切换账号或卸载时按现有生命周期更新。
+
 ## 油猴版
 
 仓库仅跟踪 `dist` 中的 `bilibili-watchlater-organizer.user.js`，为 README 提供直接安装链接。改动源码或版本后重新构建并一同提交。ZIP、浏览器配置、测试预览和本地说明不进入 Git。

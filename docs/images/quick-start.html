@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>从 B 站首页进入稍后再看播放页</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:20px/1.4 "Microsoft YaHei",sans-serif;color:#18191c;background:#eff6fb;width:1320px;height:828px;padding:28px 34px 28px 56px;display:flex;align-items:center;justify-content:space-between}
+nav{width:448px}
+h1{font-size:42px;letter-spacing:-1px;margin:8px 0 38px}
+nav>b{display:block;font-size:21px;color:#00769e}
+section{display:flex;align-items:flex-start;gap:20px;position:relative;height:120px}
+section:not(:last-of-type):before{content:"";position:absolute;top:48px;left:23px;height:72px;border-left:2px dashed #9cbaca}
+section span,.tag{background:#057eae;color:#fff;border-radius:99px;width:48px;font:bold 26px/48px Arial;text-align:center}
+section b{font-size:29px;line-height:48px}
+section p{margin:2px 0 0;color:#445a6d;font-size:21px}
+footer{padding:19px 18px;background:#daeefa;color:#184761;font-size:21px;border-radius:12px}
+footer b{color:#00648a}
+article{width:756px;height:772px;overflow:hidden;position:relative}
+.bar{height:92px;justify-content:space-evenly;box-shadow:0 3px 8px #27385712;font-size:18px}
+.bar div{text-align:center}
+svg{display:block;width:29px;height:29px;margin:auto;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.avatar{width:46px;height:46px;background:linear-gradient(135deg,#b3e6fb,#4ba8d3);border-radius:50%}
+.upload{background:#fb7299;padding:9px 21px;color:white;border-radius:9px}
+.focus{position:relative;outline:4px solid #ec4167;outline-offset:4px;border-radius:7px}
+.star{padding:0 8px;color:#008fbd}
+.focus:after{content:"";position:absolute;width:30px;height:37px;right:-29px;bottom:-29px;background:#182433;clip-path:polygon(0 0,94% 54%,56% 62%,82% 92%,64% 100%,39% 68%,13% 94%);z-index:4}
+
+.bar{display:flex;align-items:center;height:86px;background:white;color:#545960;border-radius:11px}
+.bar svg{color:#18191c}
+.star{color:#555}
+.panel{display:flex;background:white;position:absolute;top:93px;bottom:0;left:1px;right:1px;border:1px solid #d8e0e6;border-radius:11px;overflow:hidden}
+aside{width:218px;border-right:6px solid #c9cdd1;padding:14px 0}
+.tab{height:68px;padding:0 22px;display:flex;align-items:center;justify-content:space-between}
+.tab small{font-size:18px;color:#879099}
+.active{position:relative;background:#00a9e4;color:white;font-weight:bold}
+.active small{color:white}
+.active:before{content:"";position:absolute;inset:3px;border:4px solid #ed315e;border-radius:6px}
+.active:after{right:1px;bottom:-24px}
+.active.focus{outline:0;border-radius:0}
+.list{flex:1;padding:10px 22px 0;overflow:hidden}
+.mini{display:flex;gap:20px;align-items:center;height:121px}
+.thumb{flex:none;width:106px;height:64px;border-radius:7px;position:relative;overflow:hidden;background:var(--sky,#82c8ed)}
+.thumb:before{content:"";position:absolute;border-radius:50%;width:22%;aspect-ratio:1;top:14%;left:60%;background:#fff5d6}
+.thumb:after{content:"";position:absolute;inset:0;background:var(--hill,#367996);clip-path:polygon(0 68%,27% 27%,52% 62%,78% 42%,100% 72%,100% 100%,0 100%)}
+.mini:nth-child(2) .thumb{--sky:#ffccae;--hill:#ba747f}
+.mini:nth-child(3) .thumb{--sky:#a2d8c7;--hill:#438e86}
+.lines{flex:1;height:13px;background:#dee6ec;position:relative;top:-14px;border-radius:5px}
+.lines:after{content:"";position:absolute;top:27px;background:#edf1f4;height:11px;border-radius:5px;width:64%}
+.headline{gap:24px;padding:30px 33px 22px;font-size:32px}
+button{border:0;border-radius:8px;background:#00a1d6;color:white;font:bold 21px "Microsoft YaHei";padding:10px 19px;display:flex;align-items:center;gap:7px}
+button svg{width:22px;height:22px;fill:white}
+
+.thumb{width:167px;height:96px}
+.mini:nth-child(4) .thumb{--sky:#a9add9;--hill:#4d5287}
+.mini:nth-child(5) .thumb{--sky:#f5db9a;--hill:#b37a48}
+.lines{height:15px;top:-25px;background:#cbd2d9;box-shadow:-4px 28px #e1e6eb}
+.lines:after{top:64px}
+.tab i{background:#e6e9ed;height:14px;border-radius:4px;width:62%}
+.tab:nth-child(even) i{width:43%}
+.bottom{height:69px;position:absolute;bottom:0;right:0;width:536px;display:flex;align-items:center;background:white;box-shadow:0 -4px 13px #3143580b}
+.bottom div{width:50%;text-align:center;font-size:22px}
+.bottom div+div{border-left:1px solid #e3e5e7}
+.bottom b{display:inline-block;color:#009ed6;padding:3px 10px;font-weight:500}
+.bottom b:after{bottom:-13px}
+.tag{position:absolute;background:#cf204b;z-index:5;width:35px;font-size:21px;line-height:35px;box-shadow:0 0 0 3px white}
+</style>
+<nav>
+<b>哔哩哔哩网页版 · 操作示意图</b>
+<h1>从哪里打开增强侧栏？</h1>
+<section><span>1</span><div><b>登录 B 站</b><p>确保扩展或油猴脚本已启用</p></div></section>
+<section><span>2</span><div><b>鼠标移到「收藏」</b><p>在网页右上角找到星形图标</p></div></section>
+<section><span>3</span><div><b>选中「稍后再看」</b><p>在下拉菜单左侧，默认收藏夹下方</p></div></section>
+<section><span>4</span><div><b>点击「播放全部」</b><p>按钮在同一个菜单的右下角</p></div></section>
+<footer>进入播放页后，右侧「稍后再看」下方<br>会出现 <b>筛选与队列</b>。</footer>
+</nav>
+<article>
+<div class="bar">
+<div class="avatar"></div>
+<div><svg viewBox="0 0 24 24"><path d="M3 10h18v11H3zM2 6h20v4H2zM12 6v15M12 6C5 -5 2 6 9 6M12 6c7 -11 10 0 3 0"/></svg>大会员</div>
+<div><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></svg>消息</div>
+<div><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="4"/><path d="m8 2 4 4 4-4M8 12v3m8-3v3"/></svg>动态</div>
+<div class="focus star"><svg viewBox="0 0 24 24"><path d="M12 2 15 8.5 22 9.5 17 14.5 18.3 22 12 18.4 5.7 22 7 14.5 2 9.5 9 8.5Z"/></svg>收藏</div>
+<div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>历史</div>
+<div><svg viewBox="0 0 24 24"><path d="M3 5h11M3 5v16h17v-9M8 16l1-4L19 2l3 3-10 10Z"/></svg>创作中心</div>
+<div class="upload">↑ 投稿</div></div>
+
+<div class="panel">
+<aside>
+<div class="tab">默认收藏夹<small>36</small></div>
+<div class="tab focus active">稍后再看<small>12</small></div>
+</aside>
+<div class="list"></div>
+<div class="bottom"><div>查看全部</div><div><b class="focus">▶　播放全部</b></div></div>
+</div>
+<span class="tag" style="left:312px;top:4px">2</span>
+<span class="tag" style="left:201px;top:156px">3</span>
+<span class="tag" style="right:219px;bottom:29px">4</span>
+</article>
+<script>
+document.querySelector('aside').insertAdjacentHTML('beforeend','<div class="tab"><i></i></div>'.repeat(7));
+document.querySelector('.list').innerHTML='<div class="mini"><div class="thumb"></div><div class="lines"></div></div>'.repeat(5);
+</script>
+</html>

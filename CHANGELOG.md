@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc.16 — 2026-12-14
+
+- 新增跟随浏览器、浅色、深色模式。分别设置背景、文字和强调色，自动调整显示对比度。
+- 增加收藏菜单「稍后再看 → 播放全部」指引图。
+- Add browser-aware themes, per-mode color preferences, contrast corrections and an illustrated Watch Later guide.
+
 ## 1.0.0-rc.15 — 2026-12-14
 
 - 新增油猴版。Firefox 和 Chrome 用户可以安装同一个脚本，已有 Chrome 扩展用户可继续使用 ZIP。两个版本各自保存设置。
