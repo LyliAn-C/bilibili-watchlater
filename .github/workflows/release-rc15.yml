@@ -2,13 +2,14 @@ name: Publish RC15
 
 on:
   push:
-    tags: ['v1.0.0-rc.15']
+    tags: ['publish-rc15']
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   release:
-    if: github.repository == 'LyliAn-C/bilibili-watchlater' && github.event.created
+    if: github.repository == 'LyliAn-C/bilibili-watchlater' && (github.event.created || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -19,7 +20,7 @@ jobs:
           git init --quiet
           git fetch --quiet --depth=1 https://github.com/LyliAn-C/bilibili-watchlater.git refs/tags/v1.0.0-rc.15
           git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "f63f39996f8b4113d9317fec314ebaca55e2f631"
 
       - name: Test and verify the installable script
         run: |
