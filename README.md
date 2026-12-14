@@ -2,13 +2,18 @@
 
 给 B 站「稍后再看」的播放侧栏加上搜索、筛选和排序。想先看某个 UP 主，或者挑几个短视频，可以直接在播放页里选，让符合条件的视频接着播。
 
-有 Chrome 扩展和油猴脚本两个版本。选一个安装就好。两边的筛选条件和卡片设置各自保存。
+| 你的浏览器 | 安装方式 |
+| --- | --- |
+| Firefox 或已装油猴的 Chrome | [安装油猴脚本](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js) |
+| Chrome 116 及以上 | [下载 Chrome 扩展 ZIP](https://github.com/LyliAn-C/bilibili-watchlater/releases/download/v1.0.0-rc.15/bilibili-watchlater-organizer-1.0.0-rc.15.zip) |
+
+**两个版本选一个就好。** 切换前先停用旧版再刷新页面。两边的筛选条件和卡片设置各自保存。[RC15 更新说明](docs/releases/rc15.md) · [反馈问题](https://github.com/LyliAn-C/bilibili-watchlater/issues)
 
 ## 油猴脚本（Firefox / Chrome）
 
 1. 安装 [Tampermonkey](https://www.tampermonkey.net/)。如果已经装了这个项目的 Chrome 扩展，先把它停用。
-2. 用记事本打开 `bilibili-watchlater-organizer.user.js`，按 Ctrl+A、Ctrl+C 复制全文。本地构建的文件在 `dist` 里。
-3. 点浏览器工具栏的 Tampermonkey 图标，选择**添加新脚本**。全选并替换编辑器里的默认内容，按 Ctrl+S 保存。更新时打开原脚本覆盖保存。
+2. 点上面的**安装油猴脚本**，核对脚本名「Bilibili 稍后再看增强」，在油猴页面确认安装。
+3. 如果浏览器只显示代码或下载了 `.user.js`，复制代码全文，点油猴图标 → **添加新脚本**，全选替换编辑器的默认内容，按 Ctrl+S 保存。手动更新时直接覆盖原脚本。
 4. 登录 B 站，进入「稍后再看」，清除 B 站的列表筛选，点**播放全部**。已经开着播放页就刷新一下，右侧会出现**筛选与队列**。
 
 Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，点**管理扩展程序**，打开**允许用户脚本**。[查看油猴官方图解](https://www.tampermonkey.net/faq.php?locale=zh&q=Q209)
@@ -17,7 +22,7 @@ Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，
 
 ## Chrome 扩展
 
-1. 从 [Releases](https://github.com/LyliAn-C/bilibili-watchlater/releases) 下载 `bilibili-watchlater-organizer-版本号.zip` 并解压。若从本地构建，直接用 `dist` 里的 `unpacked-*` 目录。
+1. 下载上面的 ZIP 并解压。在 [Releases](https://github.com/LyliAn-C/bilibili-watchlater/releases) 里请选 `bilibili-watchlater-organizer-版本号.zip`。两个 `Source code` 压缩包是源码。
 2. 在 Chrome 116 或更新版本的地址栏输入 `chrome://extensions`，打开右上角的**开发者模式**。
 3. 点击**加载已解压的扩展程序**，选择里面能直接看到 `manifest.json` 的文件夹。
 4. 在 B 站登录，打开「稍后再看」，清除 B 站自己的列表筛选后点**播放全部**。如果早就开着播放页，刷新一下。右侧「稍后再看」下面会出现**筛选与队列**。
@@ -32,7 +37,7 @@ Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，
 - 卡片上的**删除**会把视频移出 B 站稍后再看，默认会再确认一次。可以在**更多设置**里关闭确认。只有删到正在播的那条时才会自动切换。
 - 想恢复原来的播放顺序，点**重置条件**。想回到原来的侧栏，点**关闭增强**。
 
-筛选和排序只影响播放页里的增强队列。扩展用 B 站已有的登录状态读取稍后再看，列表只放在内存里，设置按账号保存在本机。扩展不读取或保存登录凭证，也没有遥测或第三方数据上传。
+筛选和排序只影响播放页里的增强队列。两个版本都用已有的 B 站登录状态读取稍后再看，列表只放在页面内存里。筛选条件和偏好按账号保存在扩展或油猴中。代码不直接读取或保存登录凭证，也没有遥测或第三方数据上传。
 
 当前版本是候选版。部分特殊稿件和跨设备同步仍待实测，详见 [测试记录](docs/TESTING.md)。
 
@@ -40,7 +45,7 @@ Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，
 
 Bilibili Watch Later Organizer adds filters, sorting and playback controls to the Watch Later sidebar. Choose either the Chrome extension or the Tampermonkey script. They keep separate preferences.
 
-For Firefox or Chrome with Tampermonkey, create a new script, replace the entire template with the contents of `bilibili-watchlater-organizer.user.js`, save and reload the Watch Later playback page. Disable the standalone extension first.
+For Firefox or Chrome with Tampermonkey, disable the standalone extension, then [install the userscript](https://raw.githubusercontent.com/LyliAn-C/bilibili-watchlater/main/dist/bilibili-watchlater-organizer.user.js) and reload the Watch Later playback page. If you see plain text, copy it into a new Tampermonkey script and save.
 
 Download the extension ZIP from [Releases](https://github.com/LyliAn-C/bilibili-watchlater/releases) and extract it. In Chrome 116+, open `chrome://extensions`, enable **Developer mode**, and select **Load unpacked**. Choose the folder containing `manifest.json`. On Bilibili, open Watch Later, clear the site's list filters, and choose **Play All**. Refresh the playback page if it's already open.
 

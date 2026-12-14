@@ -17,6 +17,8 @@
 
 ## 油猴版
 
+仓库仅跟踪 `dist` 中的 `bilibili-watchlater-organizer.user.js`，为 README 提供直接安装链接。改动源码或版本后重新构建并一同提交。ZIP、浏览器配置、测试预览和本地说明不进入 Git。RC15 的发布任务仅响应新建的 `v1.0.0-rc.15` 标签，验证脚本与源码一致后再上传两个安装文件。
+
 运行 `node scripts/build-userscript.js` 生成 `dist/bilibili-watchlater-organizer.user.js`。版本和匹配规则取自 manifest。打包器检查具名导入和脚本语法，将共用模块、页面桥接和两份 CSS 放入一个闭包，无需远程依赖。扩展的打包清单不含油猴入口。
 
 脚本只在主文档执行，校验域名和完整路径。使用 [Tampermonkey 的 raw 模式](https://www.tampermonkey.net/documentation.php?locale=en&q=sandbox) 连接原生 Vue 播单，脚本管理器或站点策略限制主页面访问时可能无法接管队列。启动前先探测已有桥接，Chrome 新入口也检查脚本标记。旧版本加载顺序不可控，建议只启用一个版本。

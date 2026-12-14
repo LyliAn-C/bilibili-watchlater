@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased — 2026-12-14
+## 1.0.0-rc.15 — 2026-12-14
+
+- 新增油猴版。Firefox 和 Chrome 用户可以安装同一个脚本，已有 Chrome 扩展用户可继续使用 ZIP。两个版本各自保存设置。
+- 修复播放页加载较慢时，侧栏可能停在「等待读取列表」的问题。
+
+### English
 
 - Detect late playlist initialization even when the native sidebar markup stays unchanged.
-
 - Add a standalone Tampermonkey build of the RC14 playback sidebar, including filters, playback handoff, native deletion and per-account preferences.
 - Run the Chrome fixture suite against both builds and check for duplicate userscript injection.
 

@@ -1,5 +1,9 @@
 # 开发进度
 
+## 2026-12-14 · 1.0.0-rc.15
+
+同一版本提供 Chrome ZIP 与油猴单文件。保留 RC14 的标签和附件。RC15 发布说明见 [rc15.md](releases/rc15.md)。脚本主页和反馈入口指向原仓库。Greasy Fork 需由维护者登录提交，平台页面上线前不标注为已上架。
+
 ## 2026-12-14 · Tampermonkey 本地候选版
 
 基于 RC14 共用侧栏、列表、播放与原生删除代码。运行 `node scripts/build-userscript.js` 生成单文件 `dist/bilibili-watchlater-organizer.user.js`。修复原生组件延迟挂载后可能一直等待的问题。原 Chrome ZIP 保持不变，未发布。

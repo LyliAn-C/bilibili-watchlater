@@ -1,4 +1,5 @@
-dist/
+dist/*
+!dist/bilibili-watchlater-organizer.user.js
 tmp/
 node_modules/
 .env*
