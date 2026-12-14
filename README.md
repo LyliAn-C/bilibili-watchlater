@@ -2,7 +2,20 @@
 
 给 B 站「稍后再看」的播放侧栏加上搜索、筛选和排序。想先看某个 UP 主，或者挑几个短视频，可以直接在播放页里选，让符合条件的视频接着播。
 
-## 安装到 Chrome
+有 Chrome 扩展和油猴脚本两个版本。选一个安装就好。两边的筛选条件和卡片设置各自保存。
+
+## 油猴脚本（Firefox / Chrome）
+
+1. 安装 [Tampermonkey](https://www.tampermonkey.net/)。如果已经装了这个项目的 Chrome 扩展，先把它停用。
+2. 用记事本打开 `bilibili-watchlater-organizer.user.js`，按 Ctrl+A、Ctrl+C 复制全文。本地构建的文件在 `dist` 里。
+3. 点浏览器工具栏的 Tampermonkey 图标，选择**添加新脚本**。全选并替换编辑器里的默认内容，按 Ctrl+S 保存。更新时打开原脚本覆盖保存。
+4. 登录 B 站，进入「稍后再看」，清除 B 站的列表筛选，点**播放全部**。已经开着播放页就刷新一下，右侧会出现**筛选与队列**。
+
+Chrome 138 及以上如果提示脚本没有运行权限，右键油猴图标，点**管理扩展程序**，打开**允许用户脚本**。[查看油猴官方图解](https://www.tampermonkey.net/faq.php?locale=zh&q=Q209)
+
+脚本只在稍后再看播放页运行。启停和管理脚本用油猴图标，页面里也能点**关闭增强**。首次使用默认开启删除确认。
+
+## Chrome 扩展
 
 1. 从 [Releases](https://github.com/LyliAn-C/bilibili-watchlater/releases) 下载 `bilibili-watchlater-organizer-版本号.zip` 并解压。若从本地构建，直接用 `dist` 里的 `unpacked-*` 目录。
 2. 在 Chrome 116 或更新版本的地址栏输入 `chrome://extensions`，打开右上角的**开发者模式**。
@@ -25,7 +38,9 @@
 
 ## English
 
-Bilibili Watch Later Organizer is an unofficial Chrome extension for the Watch Later playback sidebar. Filter by uploader, title or duration, sort the list, and play matching videos in order or on shuffle.
+Bilibili Watch Later Organizer adds filters, sorting and playback controls to the Watch Later sidebar. Choose either the Chrome extension or the Tampermonkey script. They keep separate preferences.
+
+For Firefox or Chrome with Tampermonkey, create a new script, replace the entire template with the contents of `bilibili-watchlater-organizer.user.js`, save and reload the Watch Later playback page. Disable the standalone extension first.
 
 Download the extension ZIP from [Releases](https://github.com/LyliAn-C/bilibili-watchlater/releases) and extract it. In Chrome 116+, open `chrome://extensions`, enable **Developer mode**, and select **Load unpacked**. Choose the folder containing `manifest.json`. On Bilibili, open Watch Later, clear the site's list filters, and choose **Play All**. Refresh the playback page if it's already open.
 
@@ -37,6 +52,8 @@ Use **更多设置** for sorting, playback and card options. **当前播放** sc
 
 ```powershell
 node --test tests/model.test.js
+node scripts/build-userscript.js
+node scripts/test-chrome.js --userscript
 pwsh -NoProfile -File scripts/build.ps1
 node scripts/test-chrome.js
 ```

@@ -13,6 +13,15 @@
 | `src/page-bridge.js` | 页面主世界内识别原生侧栏和绑定交接方法 |
 | `src/action.js` | 根据受支持播放页的范围消息更新当前标签页的工具栏按钮状态 |
 | `src/queue.js` | 单个标签页随机顺序和耗尽状态 |
+| `src/content.js`、`src/userscript.js` | 分别提供 Chrome 和 Tampermonkey 的入口、设置读写与侧栏样式 |
+
+## 油猴版
+
+运行 `node scripts/build-userscript.js` 生成 `dist/bilibili-watchlater-organizer.user.js`。版本和匹配规则取自 manifest。打包器检查具名导入和脚本语法，将共用模块、页面桥接和两份 CSS 放入一个闭包，无需远程依赖。扩展的打包清单不含油猴入口。
+
+脚本只在主文档执行，校验域名和完整路径。使用 [Tampermonkey 的 raw 模式](https://www.tampermonkey.net/documentation.php?locale=en&q=sandbox) 连接原生 Vue 播单，脚本管理器或站点策略限制主页面访问时可能无法接管队列。启动前先探测已有桥接，Chrome 新入口也检查脚本标记。旧版本加载顺序不可控，建议只启用一个版本。
+
+仅声明 `GM_getValue`、`GM_setValue`，用 `settings:v1:<uid>` 将筛选条件、显示及播放偏好保存在脚本管理器中。与 Chrome 扩展的存储独立。沿用普通网页请求和原生删除入口，无跨域特权或脚本后台服务。管理入口由 Tampermonkey 提供。
 
 ## T01 数据来源
 

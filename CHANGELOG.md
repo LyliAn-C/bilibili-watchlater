@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 2026-12-14
+
+- Detect late playlist initialization even when the native sidebar markup stays unchanged.
+
+- Add a standalone Tampermonkey build of the RC14 playback sidebar, including filters, playback handoff, native deletion and per-account preferences.
+- Run the Chrome fixture suite against both builds and check for duplicate userscript injection.
+
 ## 1.0.0-rc.14 — 2026-12-05
 
 - Keep the sidebar usable when external layout changes displace its normal page position.
