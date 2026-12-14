@@ -323,7 +323,7 @@ export function start({ readSettings, writeSettings, createSidebarStyle }) {
     if (mounted) {
       sidebar = new Sidebar(container, {
         update: (key, value) => save({ ...settings, [key]: value },
-          key !== 'uploaderSort' && !cardSettingKeys.includes(key)),
+          key !== 'appearance' && key !== 'uploaderSort' && !cardSettingKeys.includes(key)),
         uploader: (uid, checked) => {
           const ids = new Set(settings.uploaderIds);
           if (checked) ids.add(uid);

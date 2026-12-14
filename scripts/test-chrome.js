@@ -361,13 +361,50 @@ try {
   assert.equal(await evaluate(`${menu}.open`), false);
   assert.equal(await evaluate(`${panel}.querySelectorAll('.filters > .uploaders, .filters > [data-key="title"]').length`), 2);
   assert.equal(await evaluate(`${menu}.querySelectorAll('details').length`), 0);
-  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 13);
+  assert.equal(await evaluate(`${menu}.querySelectorAll('select, [data-action], .card-options input').length`), 14);
   await trustedClick('.more-settings > summary');
   await until(`${menu}.open`);
   assert.equal(await evaluate(`${menu}.querySelector('[data-key="confirmDelete"]').checked`), true);
   const currentRow = `${panel}.querySelector('.result[aria-current="true"]')`;
   assert.equal(await evaluate(`getComputedStyle(${currentRow}.querySelector('.result-title')).fontSize`), '14px');
-  assert.equal(await evaluate(`getComputedStyle(${currentRow}).backgroundColor`), 'rgb(215, 239, 251)');
+  const emulate = (value) => command('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-color-scheme', value }],
+  });
+  const theme = (selector, value) => evaluate(`(() => {
+    const field = ${menu}.querySelector('${selector}');
+    field.value = "${value}";
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('change'));
+  })()`);
+  const scheme = `getComputedStyle(${section}).colorScheme`;
+  const background = `getComputedStyle(${section}).backgroundColor`;
+  const requestsBeforeTheme = mediaRequests;
+  await emulate('dark');
+  await until(`${scheme} === 'dark'`);
+  assert.equal(await evaluate(background), 'rgb(32, 35, 41)');
+  await theme('[data-color="background"]', '#112233');
+  assert.equal(await evaluate(background), 'rgb(17, 34, 51)');
+  await theme('[data-color="text"]', '#112233');
+  assert.notEqual(await evaluate(`getComputedStyle(${section}).color`), 'rgb(17, 34, 51)');
+  await theme('[data-color="accent"]', '#ff88aa');
+  await emulate('light');
+  await until(`${scheme} === 'light'`);
+  assert.equal(await evaluate(background), 'rgb(255, 255, 255)');
+  await theme('.theme-mode', 'dark');
+  assert.equal(await evaluate(background), 'rgb(17, 34, 51)');
+  await evaluate(`${menu}.querySelector('.reset-colors').click()`);
+  assert.equal(await evaluate(background), 'rgb(32, 35, 41)');
+  if (process.env.BWLO_THEME_PREVIEW === '1') {
+    await evaluate(`${panel}.querySelector('.reset-colors').scrollIntoView({ block: 'nearest' })`);
+    const shot = await command('Page.captureScreenshot', { format: 'png' });
+    await writeFile('tmp/theme-preview.png', Buffer.from(shot.data, 'base64'));
+  }
+  await theme('.theme-mode', 'auto');
+  assert.equal(await evaluate(scheme), 'light');
+  assert.equal(mediaRequests, requestsBeforeTheme);
+  assert.equal(await evaluate(panelHeight), baseHeight);
+  console.log('PASS browser theme, manual override, independent colors, reset, no extra list requests');
+  assert.notEqual(await evaluate(`getComputedStyle(${currentRow}).backgroundColor`), await evaluate(background));
   assert.equal(await evaluate(panelHeight), baseHeight);
   assert.ok(await evaluate(viewportHeight) < baseResultsHeight);
   const originalList = 'getComputedStyle(document.querySelector("#playlist-video-action-list-body")).display';
@@ -619,6 +656,10 @@ try {
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#playlist-video-action-list-body")).display'), 'block');
   await click('toggle');
   await until(`${totals}.includes("全量 21 条")`);
+  await theme('.theme-mode', 'dark');
+  await theme('[data-color="background"]', '#162431');
+  await theme('[data-color="accent"]', '#ffc499');
+  await wait(150);
   await command('Page.navigate', { url: origin + anchor + '?reload=1' });
   await until(`${panel}?.querySelector('[data-key="title"]').value === "视频 2"`);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="showAddedDate"]').checked`), true);
@@ -627,6 +668,10 @@ try {
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="showBvid"]').checked`), false);
   await trustedClick(`button[data-bwlo-delete="${id(1)}"]`);
   await until(dialogOpen);
+  assert.equal(await evaluate(scheme), 'dark');
+  assert.equal(await evaluate(background), 'rgb(22, 36, 49)');
+  assert.equal(await evaluate(`getComputedStyle(${panel}.querySelector("dialog")).backgroundColor`), 'rgb(22, 36, 49)');
+  assert.equal(await evaluate(`${menu}.querySelector('[data-color="accent"]').value`), '#ffc499');
   const deletesBeforeAccountChange = deleteRequests;
   uid = 9002;
   await evaluate('site.changeAccount(9002)');
@@ -636,6 +681,9 @@ try {
   assert.equal(await evaluate(dialogOpen), false);
   assert.equal(deleteRequests, deletesBeforeAccountChange);
   assert.equal(await evaluate(`${panel}.querySelector('[data-key="title"]').value`), '');
+  assert.equal(await evaluate(scheme), 'light');
+  assert.equal(await evaluate(background), 'rgb(255, 255, 255)');
+  console.log('PASS theme persistence, dialog colors and account isolation');
   console.log('PASS A06/A07 synthetic native mutation, disable/enable, settings reload and account isolation');
 
   duplicateTail = true;

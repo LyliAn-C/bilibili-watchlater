@@ -1,5 +1,8 @@
+import { appearanceFrom } from './theme.js';
+
 export const defaults = Object.freeze({
   enabled: true,
+  appearance: appearanceFrom(),
   uploaderIds: Object.freeze([]),
   uploaderSort: 'count',
   title: '',
@@ -35,6 +38,7 @@ export const isId = (value) => /^[1-9][0-9]{0,19}$/.test(String(value)) &&
 export function settingsFrom(value) {
   const input = value && typeof value === 'object' ? value : {};
   return {
+    appearance: appearanceFrom(input.appearance),
     enabled: input.enabled !== false,
     uploaderIds: Array.isArray(input.uploaderIds) ? [...new Set(input.uploaderIds.filter(isId).map(String))] : [],
     uploaderSort: input.uploaderSort === 'name' ? 'name' : 'count',

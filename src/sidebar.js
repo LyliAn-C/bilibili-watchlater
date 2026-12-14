@@ -1,3 +1,4 @@
+import { colorDefaults, paletteFor } from './theme.js';
 import { cardSettingKeys, groupUploaders, summarize } from './model.js';
 
 const batchSize = 40;
@@ -172,6 +173,23 @@ export class Sidebar {
                 <label><input type="checkbox" data-key="showPublishedDate"> 显示发布日期</label>
                 <label title="关闭后，点删除会立即将该视频移出稍后再看。"><input type="checkbox" data-key="confirmDelete"> 删除前二次确认</label>
               </div>
+              <div class="appearance">
+                <div class="row">
+                  <strong>外观</strong>
+                  <select class="theme-mode" aria-label="侧栏主题">
+                    <option value="auto">跟随浏览器</option>
+                    <option value="light">浅色</option>
+                    <option value="dark">深色</option>
+                  </select>
+                  <button type="button" class="reset-colors">恢复配色</button>
+                </div>
+                <div class="row swatches">
+                  <label><input type="color" data-color="background">背景</label>
+                  <label><input type="color" data-color="text">文字</label>
+                  <label><input type="color" data-color="accent">强调色</label>
+                </div>
+                <small class="theme-hint"></small>
+              </div>
             </div>
           </details>
         </div>
@@ -225,6 +243,7 @@ export class Sidebar {
     });
     container.querySelector(':scope > .action-list-header').after(this.host);
     this.layoutEvents = new AbortController();
+    this.bindAppearance(this.layoutEvents.signal);
     const scheduleFit = () => {
       if (this.fitFrame) return;
       this.fitFrame = requestAnimationFrame(() => {
@@ -239,6 +258,43 @@ export class Sidebar {
     this.layoutObserver.observe(container.parentElement ?? container);
     this.layoutObserver.observe(container);
     this.fitViewport();
+  }
+
+  applyAppearance(appearance, preview = false) {
+    const scheme = appearance.mode === 'auto' ? (this.darkMedia.matches ? 'dark' : 'light') : appearance.mode;
+    const colors = appearance[scheme];
+    const palette = paletteFor(scheme, colors);
+    const section = this.$('section');
+    section.style.colorScheme = scheme;
+    for (const [name, value] of Object.entries(palette)) section.style.setProperty('--' + name, value);
+    if (!preview) {
+      this.$('.theme-mode').value = appearance.mode;
+      for (const field of this.root.querySelectorAll('[data-color]')) field.value = colors[field.dataset.color];
+    }
+    const adjusted = Object.keys(colors).some((key) => colors[key] !== palette[key]);
+    this.$('.theme-hint').textContent = (scheme === 'dark' ? '深色' : '浅色') +
+      (adjusted ? ' · 已自动调整显示对比度' : ' · 浅色和深色分别保存配色');
+    this.scheme = scheme;
+  }
+
+  bindAppearance(signal) {
+    this.darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+    this.darkMedia.addEventListener('change', () => {
+      if (this.view?.settings.appearance.mode === 'auto') this.applyAppearance(this.view.settings.appearance);
+    }, { signal });
+    const update = (value) => this.actions.update('appearance', value);
+    this.$('.theme-mode').addEventListener('change', ({ target }) =>
+      update({ ...this.view.settings.appearance, mode: target.value }));
+    this.$('.reset-colors').addEventListener('click', () =>
+      update({ ...this.view.settings.appearance, [this.scheme]: colorDefaults[this.scheme] }));
+    for (const field of this.root.querySelectorAll('[data-color]')) {
+      const selection = () => {
+        const appearance = this.view.settings.appearance;
+        return { ...appearance, [this.scheme]: { ...appearance[this.scheme], [field.dataset.color]: field.value } };
+      };
+      field.addEventListener('input', () => this.applyAppearance(selection(), true));
+      field.addEventListener('change', () => update(selection()));
+    }
   }
 
   fitViewport() {
@@ -341,6 +397,7 @@ export class Sidebar {
     if (previous?.account !== view.account && this.$('dialog').open) this.$('dialog').close();
     const { settings, snapshot, status, nativeVisible, countsAgree } = view;
     const section = this.$('section');
+    if (previous?.settings.appearance !== settings.appearance) this.applyAppearance(settings.appearance);
     section.classList.toggle('disabled', !settings.enabled);
     this.$('.status').textContent = status;
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';

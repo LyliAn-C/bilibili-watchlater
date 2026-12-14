@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bilibili 稍后再看增强
 // @namespace    bilibili-watchlater-organizer
-// @version      1.0.0.15
+// @version      1.0.0.16
 // @description  在哔哩哔哩稍后再看播放页按 UP 主、标题和时长筛选，排序或随机连播，定位当前视频，复制 BV 号，打开 UP 主主页或单条移除视频。
 // @author       LyliAn-C
 // @homepageURL  https://github.com/LyliAn-C/bilibili-watchlater
@@ -18,9 +18,88 @@
 (() => {
 'use strict';
 
+// src/theme.js
+const colorDefaults = Object.freeze({
+  light: Object.freeze({ background: '#ffffff', text: '#18191c', accent: '#006c94' }),
+  dark: Object.freeze({ background: '#202329', text: '#e4e7eb', accent: '#69c9f0' }),
+});
+
+function appearanceFrom(input) {
+  const result = { mode: ['light', 'dark'].includes(input?.mode) ? input.mode : 'auto' };
+  for (const [scheme, defaults] of Object.entries(colorDefaults)) {
+    result[scheme] = {};
+    for (const [key, fallback] of Object.entries(defaults)) {
+      const value = input?.[scheme]?.[key];
+      result[scheme][key] = typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+        ? value.toLowerCase() : fallback;
+    }
+  }
+  return result;
+}
+
+function channels(hex) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+function mix(from, to, fraction) {
+  const end = channels(to);
+  return '#' + channels(from).map((c, i) =>
+    Math.round(c + (end[i] - c) * fraction).toString(16).padStart(2, '0')).join('');
+}
+
+// WCAG sRGB relative luminance. Check the rounded colors that CSS actually uses.
+function luminance(hex) {
+  const [r, g, b] = channels(hex).map((channel) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a, b) {
+  const x = luminance(a) + 0.05;
+  const y = luminance(b) + 0.05;
+  return Math.max(x, y) / Math.min(x, y);
+}
+
+function paletteFor(scheme, colors) {
+  const dark = scheme === 'dark';
+  const neutral = colorDefaults[scheme].background;
+  const ink = dark ? '#ffffff' : '#000000';
+  // Limit saturation on large surfaces while retaining the chosen hue.
+  let background = colors.background;
+  for (let i = 1; i <= 20; i++) {
+    const rgb = channels(background);
+    if (Math.max(...rgb) - Math.min(...rgb) <= 48 &&
+        (dark ? luminance(background) <= 0.055 : luminance(background) >= 0.65)) break;
+    background = mix(colors.background, neutral, i / 20);
+  }
+  const tint = contrast(colors.accent, background) < 1.5 ? mix(colors.accent, ink, 0.55) : colors.accent;
+  const hover = mix(background, tint, 0.06);
+  const current = mix(background, tint, 0.14);
+  const surfaces = [background, hover, current];
+  function readable(color, threshold) {
+    for (let i = 0; i <= 40; i++) {
+      const candidate = mix(color, ink, i / 40);
+      if (surfaces.every((surface) => contrast(candidate, surface) >= threshold)) return candidate;
+    }
+    return ink;
+  }
+  const text = readable(colors.text, 6);
+  return {
+    background, hover, current, text,
+    muted: readable(mix(text, background, 0.32), 4.5),
+    accent: readable(colors.accent, 4.5),
+    danger: readable(dark ? '#ff99a6' : '#ae3244', 4.5),
+    border: readable(mix(text, background, 0.58), 3),
+    line: mix(background, text, 0.14),
+  };
+}
+
 // src/model.js
 const defaults = Object.freeze({
   enabled: true,
+  appearance: appearanceFrom(),
   uploaderIds: Object.freeze([]),
   uploaderSort: 'count',
   title: '',
@@ -56,6 +135,7 @@ const isId = (value) => /^[1-9][0-9]{0,19}$/.test(String(value)) &&
 function settingsFrom(value) {
   const input = value && typeof value === 'object' ? value : {};
   return {
+    appearance: appearanceFrom(input.appearance),
     enabled: input.enabled !== false,
     uploaderIds: Array.isArray(input.uploaderIds) ? [...new Set(input.uploaderIds.filter(isId).map(String))] : [],
     uploaderSort: input.uploaderSort === 'name' ? 'name' : 'count',
@@ -625,6 +705,23 @@ class Sidebar {
                 <label><input type="checkbox" data-key="showPublishedDate"> 显示发布日期</label>
                 <label title="关闭后，点删除会立即将该视频移出稍后再看。"><input type="checkbox" data-key="confirmDelete"> 删除前二次确认</label>
               </div>
+              <div class="appearance">
+                <div class="row">
+                  <strong>外观</strong>
+                  <select class="theme-mode" aria-label="侧栏主题">
+                    <option value="auto">跟随浏览器</option>
+                    <option value="light">浅色</option>
+                    <option value="dark">深色</option>
+                  </select>
+                  <button type="button" class="reset-colors">恢复配色</button>
+                </div>
+                <div class="row swatches">
+                  <label><input type="color" data-color="background">背景</label>
+                  <label><input type="color" data-color="text">文字</label>
+                  <label><input type="color" data-color="accent">强调色</label>
+                </div>
+                <small class="theme-hint"></small>
+              </div>
             </div>
           </details>
         </div>
@@ -678,6 +775,7 @@ class Sidebar {
     });
     container.querySelector(':scope > .action-list-header').after(this.host);
     this.layoutEvents = new AbortController();
+    this.bindAppearance(this.layoutEvents.signal);
     const scheduleFit = () => {
       if (this.fitFrame) return;
       this.fitFrame = requestAnimationFrame(() => {
@@ -692,6 +790,43 @@ class Sidebar {
     this.layoutObserver.observe(container.parentElement ?? container);
     this.layoutObserver.observe(container);
     this.fitViewport();
+  }
+
+  applyAppearance(appearance, preview = false) {
+    const scheme = appearance.mode === 'auto' ? (this.darkMedia.matches ? 'dark' : 'light') : appearance.mode;
+    const colors = appearance[scheme];
+    const palette = paletteFor(scheme, colors);
+    const section = this.$('section');
+    section.style.colorScheme = scheme;
+    for (const [name, value] of Object.entries(palette)) section.style.setProperty('--' + name, value);
+    if (!preview) {
+      this.$('.theme-mode').value = appearance.mode;
+      for (const field of this.root.querySelectorAll('[data-color]')) field.value = colors[field.dataset.color];
+    }
+    const adjusted = Object.keys(colors).some((key) => colors[key] !== palette[key]);
+    this.$('.theme-hint').textContent = (scheme === 'dark' ? '深色' : '浅色') +
+      (adjusted ? ' · 已自动调整显示对比度' : ' · 浅色和深色分别保存配色');
+    this.scheme = scheme;
+  }
+
+  bindAppearance(signal) {
+    this.darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+    this.darkMedia.addEventListener('change', () => {
+      if (this.view?.settings.appearance.mode === 'auto') this.applyAppearance(this.view.settings.appearance);
+    }, { signal });
+    const update = (value) => this.actions.update('appearance', value);
+    this.$('.theme-mode').addEventListener('change', ({ target }) =>
+      update({ ...this.view.settings.appearance, mode: target.value }));
+    this.$('.reset-colors').addEventListener('click', () =>
+      update({ ...this.view.settings.appearance, [this.scheme]: colorDefaults[this.scheme] }));
+    for (const field of this.root.querySelectorAll('[data-color]')) {
+      const selection = () => {
+        const appearance = this.view.settings.appearance;
+        return { ...appearance, [this.scheme]: { ...appearance[this.scheme], [field.dataset.color]: field.value } };
+      };
+      field.addEventListener('input', () => this.applyAppearance(selection(), true));
+      field.addEventListener('change', () => update(selection()));
+    }
   }
 
   fitViewport() {
@@ -794,6 +929,7 @@ class Sidebar {
     if (previous?.account !== view.account && this.$('dialog').open) this.$('dialog').close();
     const { settings, snapshot, status, nativeVisible, countsAgree } = view;
     const section = this.$('section');
+    if (previous?.settings.appearance !== settings.appearance) this.applyAppearance(settings.appearance);
     section.classList.toggle('disabled', !settings.enabled);
     this.$('.status').textContent = status;
     this.$('[data-action="toggle"]').textContent = settings.enabled ? '关闭增强' : '开启增强';
@@ -1163,7 +1299,7 @@ function start({ readSettings, writeSettings, createSidebarStyle }) {
     if (mounted) {
       sidebar = new Sidebar(container, {
         update: (key, value) => save({ ...settings, [key]: value },
-          key !== 'uploaderSort' && !cardSettingKeys.includes(key)),
+          key !== 'appearance' && key !== 'uploaderSort' && !cardSettingKeys.includes(key)),
         uploader: (uid, checked) => {
           const ids = new Set(settings.uploaderIds);
           if (checked) ids.add(uid);
@@ -1281,7 +1417,7 @@ function start({ readSettings, writeSettings, createSidebarStyle }) {
 
 const nativeCss = ".bwlo-sidebar.bwlo-hide-native ~ #playlist-video-action-list-body {\n  display: none !important;\n}\n.action-list-header-folded + .bwlo-sidebar {\n  display: none;\n}";
 
-const sidebarCss = ":host {\n  display: block;\n  color: #18191c;\n  font: 13px/1.5 system-ui, sans-serif;\n}\n*, *::before, *::after { box-sizing: border-box; }\n[hidden] { display: none !important; }\nsection {\n  display: grid;\n  grid-template-rows: auto auto minmax(0, 1fr);\n  height: var(--panel-height, 0px);\n  overflow: hidden;\n  padding: 10px 12px;\n  background: #fff;\n  border-top: 1px solid #e3e5e7;\n}\nsection.disabled { height: auto; }\nheader, .row, .uploader-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }\nheader strong { margin-right: auto; font-size: 14px; }\nbutton, select, input[type=\"search\"] {\n  min-width: 0;\n  border: 1px solid #d7dce0;\n  border-radius: 6px;\n  background: #fff;\n  color: inherit;\n  font: inherit;\n  padding: 4px 7px;\n}\nbutton, select, summary { cursor: pointer; }\nbutton:disabled { cursor: default; opacity: .55; }\nbutton:not(:disabled):hover, summary:hover, a:hover { color: #007da5; }\n:focus-visible { outline: 2px solid #007da5; outline-offset: 2px; }\n.status, .totals, .meta { color: #555d66; font-size: 12px; }\n.status { margin: 4px 0; }\n.quick-notice {\n  position: fixed;\n  inset: auto auto 24px 50%;\n  z-index: 2147483647;\n  transform: translateX(-50%);\n  max-width: min(360px, calc(100vw - 30px));\n  padding: 7px 12px;\n  border-radius: 6px;\n  background: #242629;\n  color: #fff;\n  pointer-events: none;\n}\n.controls { display: flex; flex-direction: column; gap: 6px; min-height: 0; }\n.filters {\n  display: grid;\n  flex: 0 1 auto;\n  gap: 6px;\n  min-height: 0;\n  max-height: 52%;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.uploaders { border: 1px solid #e3e5e7; border-radius: 6px; padding: 5px 7px; }\n.uploader-tools { margin: 6px 0; }\n.uploader-query { flex: 1 1 120px; }\n.uploader-list { overflow: auto; overscroll-behavior: contain; }\n.uploader-list { max-height: 170px; }\n.uploader { display: flex; gap: 5px; align-items: center; cursor: pointer; padding: 2px; }\n.uploader span { overflow-wrap: anywhere; }\n.uploader small { margin-left: auto; flex: none; color: #555d66; }\n.results-viewport { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }\n.results { margin: 0; padding: 0; list-style: none; }\n.result-sentinel { height: 1px; }\n.result { position: relative; display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-bottom: 1px solid #eff1f3; }\n.result.playable:not([aria-current=\"true\"]):hover { background: #f2f9fc; }\n.result[aria-current=\"true\"] { background: #d7effb; box-shadow: inset 3px 0 #4a9fcf; }\n.cover { flex: 0 0 auto; width: 62px; aspect-ratio: 16 / 10; border-radius: 4px; object-fit: cover; }\n.result-info { min-width: 0; overflow-wrap: anywhere; }\n.result-title { font-size: 14px; line-height: 1.4; font-weight: 600; color: inherit; text-decoration: none; }\n.result-title[href]::after { position: absolute; inset: 0; content: \"\"; }\n.card-action { position: relative; z-index: 1; color: #007da5; }\n.copy-bvid { padding: 0; border: 0; font-size: inherit; background: transparent; }\n.remove-video { flex: none; margin-left: auto; color: #a53b43; padding: 1px 5px; font-size: 12px; }\n.remove-video[aria-disabled=\"true\"] { opacity: .55; }\n.confirm-delete { color: #a53b43; }\ndialog { width: min(370px, calc(100vw - 32px)); border: 1px solid #d7dce0; border-radius: 8px; }\ndialog::backdrop { background: #0005; }\ndialog p { overflow-wrap: anywhere; }\n.more-settings > summary { color: #555d66; font-size: 12px; }\n.settings-content { display: grid; gap: 6px; padding-top: 6px; }\n.card-options label { display: inline-flex; align-items: center; font-size: 12px; }\n.details { font-size: 11px; }";
+const sidebarCss = ":host {\n  display: block;\n  color: inherit;\n  font: 13px/1.5 system-ui, sans-serif;\n}\n*, *::before, *::after { box-sizing: border-box; }\n[hidden] { display: none !important; }\nsection {\n  color: var(--text);\n  accent-color: var(--accent);\n  display: grid;\n  grid-template-rows: auto auto minmax(0, 1fr);\n  height: var(--panel-height, 0px);\n  overflow: hidden;\n  padding: 10px 12px;\n  background: var(--background);\n  border-top: 1px solid var(--line);\n}\nsection.disabled { height: auto; }\nheader, .row, .uploader-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }\nheader strong { margin-right: auto; font-size: 14px; }\nbutton, select, input[type=\"search\"] {\n  min-width: 0;\n  border: 1px solid var(--border);\n  border-radius: 6px;\n  background: var(--background);\n  color: inherit;\n  font: inherit;\n  padding: 4px 7px;\n}\nbutton, select, summary { cursor: pointer; }\nbutton:disabled { cursor: default; color: var(--muted); }\nbutton:not(:disabled):hover, summary:hover, a:hover { color: var(--accent); }\n:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n.status, .totals, .meta { color: var(--muted); font-size: 12px; }\n.status { margin: 4px 0; }\n.quick-notice {\n  position: fixed;\n  inset: auto auto 24px 50%;\n  z-index: 2147483647;\n  transform: translateX(-50%);\n  max-width: min(360px, calc(100vw - 30px));\n  padding: 7px 12px;\n  border-radius: 6px;\n  background: #242629;\n  color: #fff;\n  pointer-events: none;\n}\n.controls { display: flex; flex-direction: column; gap: 6px; min-height: 0; }\n.filters {\n  display: grid;\n  flex: 0 1 auto;\n  gap: 6px;\n  min-height: 0;\n  max-height: 52%;\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.uploaders { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }\n.uploader-tools { margin: 6px 0; }\n.uploader-query { flex: 1 1 120px; }\n.uploader-list { overflow: auto; overscroll-behavior: contain; }\n.uploader-list { max-height: 170px; }\n.uploader { display: flex; gap: 5px; align-items: center; cursor: pointer; padding: 2px; }\n.uploader span { overflow-wrap: anywhere; }\n.uploader small { margin-left: auto; flex: none; color: var(--muted); }\n.results-viewport { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }\n.results { margin: 0; padding: 0; list-style: none; }\n.result-sentinel { height: 1px; }\n.result { position: relative; display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-bottom: 1px solid var(--line); }\n.result.playable:not([aria-current=\"true\"]):hover { background: var(--hover); }\n.result[aria-current=\"true\"] { background: var(--current); box-shadow: inset 3px 0 var(--accent); }\n.cover { flex: 0 0 auto; width: 62px; aspect-ratio: 16 / 10; border-radius: 4px; object-fit: cover; }\n.result-info { min-width: 0; overflow-wrap: anywhere; }\n.result-title { font-size: 14px; line-height: 1.4; font-weight: 600; color: inherit; text-decoration: none; }\n.result-title[href]::after { position: absolute; inset: 0; content: \"\"; }\n.card-action { position: relative; z-index: 1; color: var(--accent); }\n.copy-bvid { padding: 0; border: 0; font-size: inherit; background: transparent; }\n.remove-video { flex: none; margin-left: auto; color: var(--danger); padding: 1px 5px; font-size: 12px; }\n.remove-video[aria-disabled=\"true\"] { color: var(--muted); }\n.confirm-delete { color: var(--danger); }\ndialog { color: var(--text); background: var(--background); width: min(370px, calc(100vw - 32px)); border: 1px solid var(--border); border-radius: 8px; }\ndialog::backdrop { background: #0005; }\ndialog p { overflow-wrap: anywhere; }\n.more-settings > summary { color: var(--muted); font-size: 12px; }\n.settings-content { display: grid; gap: 6px; padding-top: 6px; }\n.card-options label { display: inline-flex; align-items: center; font-size: 12px; }\n.details { font-size: 11px; }\ninput::placeholder, .theme-hint { opacity: 1; color: var(--muted); }\n.appearance { border-top: 1px solid var(--line); padding: 7px 0 2px; }\n.appearance strong { font-size: 13px; }\n.reset-colors { margin-left: auto; }\n.swatches { margin: 8px 0 3px; gap: 12px; }\n.swatches label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }\ninput[type=\"color\"] {\n  width: 28px; height: 24px; border: 1px solid var(--border); cursor: pointer;\n  border-radius: 6px; background: var(--background); padding: 2px;\n}\ninput[type=\"color\"]::-webkit-color-swatch-wrapper { padding: 0; }\ninput[type=\"color\"]::-webkit-color-swatch { border: none; border-radius: 3px; }\nbutton:not(:disabled):hover, a:hover { text-decoration: underline; }\n@media (forced-colors: active) {\n  .result[aria-current=\"true\"] { border-left: 3px solid Highlight; }\n}";
 
 function installPageBridge() {
 

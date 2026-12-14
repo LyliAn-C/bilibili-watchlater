@@ -43,7 +43,7 @@ async function bundleModule(name) {
 }
 
 const parts = [header, "(() => {\n'use strict';"];
-for (const name of ['model', 'data', 'queue', 'sidebar', 'controller']) {
+for (const name of ['theme', 'model', 'data', 'queue', 'sidebar', 'controller']) {
   parts.push(await bundleModule(name));
 }
 parts.push(

@@ -1,3 +1,4 @@
+import { appearanceFrom, contrast, paletteFor } from '../src/theme.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ListError, matchesSnapshotHead, normalizeVideo, readList } from '../src/data.js';
@@ -213,6 +214,7 @@ test('A07 validates UID and persisted fields', () => {
   assert.equal(isId(78), true);
   assert.equal(isId(2 ** 53), false);
   assert.deepEqual(settingsFrom({ uploaderIds: [8, '8', {}, '-1'], duration: '__proto__', enabled: false }), {
+    appearance: settingsFrom().appearance,
     enabled: false, uploaderIds: ['8'], uploaderSort: 'count', title: '', duration: 'all',
     sort: 'addedAt', direction: 'desc', mode: 'sequence', uploaderLink: true, copyBvid: true,
     showUploaderUid: true, showBvid: true,
@@ -265,4 +267,24 @@ test('A08 measures local model processing of 722 entries', (context) => {
   }
   assert.equal(result.count, 482);
   context.diagnostic(`过滤并统计 722 条数据平均 ${((performance.now() - start) / 30).toFixed(2)} ms`);
+});
+
+test('appearance validation, separate palettes and readable text on every surface', () => {
+  assert.deepEqual(settingsFrom({ appearance: { mode: 'bad', light: { text: 'url(x)' } } }).appearance,
+    appearanceFrom());
+  const sample = ['#ffffff', '#000000', '#ffff00', '#0000ff', '#ff0000', '#00ff00', '#777777', '#ff00ff'];
+  for (const scheme of ['light', 'dark']) {
+    for (const background of sample) for (const text of sample) for (const accent of sample) {
+      const colors = { background, text, accent };
+      const appearance = appearanceFrom({ mode: scheme, [scheme]: colors });
+      assert.deepEqual(appearance[scheme], colors);
+      assert.equal(hasCustomQueue(settingsFrom({ appearance })), false);
+      const palette = paletteFor(scheme, colors);
+      for (const surface of [palette.background, palette.hover, palette.current]) {
+        for (const key of ['text', 'muted', 'accent', 'danger', 'border']) {
+          assert.ok(contrast(palette[key], surface) >= (key === 'border' ? 3 : 4.5), JSON.stringify(palette));
+        }
+      }
+    }
+  }
 });
